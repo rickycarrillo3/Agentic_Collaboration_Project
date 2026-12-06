@@ -1,0 +1,66 @@
+17:31:55 + 0.0m  == qwen3.5-9b_coop_multiturn: queued (base check, train, trained check in one container)
+17:32:24 + 0.5m  container up: model weights loaded
+17:33:33 + 1.6m  vLLM engine ready
+17:34:06 + 2.2m  == qwen3.5-9b_coop_multiturn: BEFORE  oneshot_train coop 0.63 (invalid 0.0) | oneshot_heldout coop 0.47 (invalid 0.0) | multiturn coop 0.6528 (invalid 0.0067)
+17:34:11 + 2.3m  training loop started
+17:36:48 + 4.9m  step 1: reward 0.551, coop 0.737, invalid 0.000, partner 0.737, kl 0.000, loss 0.012
+17:37:04 + 5.2m  step 2: reward 0.604, coop 0.811, invalid 0.002, partner 0.811, kl 0.000, loss -0.001
+17:37:20 + 5.4m  step 3: reward 0.589, coop 0.782, invalid 0.000, partner 0.782, kl 0.001, loss -0.004
+17:37:37 + 5.7m  step 4: reward 0.572, coop 0.727, invalid 0.000, partner 0.727, kl 0.013, loss -0.007
+17:37:52 + 6.0m  step 5: reward 0.584, coop 0.799, invalid 0.002, partner 0.799, kl 0.031, loss -0.004
+17:38:07 + 6.2m  step 6: reward 0.625, coop 0.848, invalid 0.000, partner 0.848, kl 0.049, loss 0.004
+17:38:22 + 6.5m  step 7: reward 0.589, coop 0.809, invalid 0.005, partner 0.809, kl 0.069, loss 0.005
+17:38:37 + 6.7m  step 8: reward 0.633, coop 0.945, invalid 0.000, partner 0.945, kl 0.149, loss 0.016
+17:38:53 + 7.0m  step 9: reward 0.627, coop 0.869, invalid 0.006, partner 0.869, kl 0.777, loss 0.066
+17:39:09 + 7.2m  step 10: reward 0.637, coop 0.959, invalid 0.002, partner 0.959, kl 0.029, loss 0.009
+17:39:22 + 7.5m  step 11: reward 0.649, coop 1.000, invalid 0.000, partner 1.000, kl 0.015, loss 0.001
+17:39:37 + 7.7m  step 12: reward 0.608, coop 0.866, invalid 0.000, partner 0.866, kl 0.234, loss 0.025
+17:39:52 + 8.0m  step 13: reward 0.665, coop 1.000, invalid 0.000, partner 1.000, kl 0.015, loss 0.001
+17:40:07 + 8.2m  step 14: reward 0.634, coop 0.981, invalid 0.000, partner 0.981, kl 0.834, loss 0.078
+17:40:22 + 8.5m  step 15: reward 0.636, coop 0.992, invalid 0.000, partner 0.992, kl 1.858, loss 0.179
+17:40:37 + 8.7m  step 16: reward 0.642, coop 1.000, invalid 0.000, partner 1.000, kl 0.039, loss 0.004
+17:40:52 + 9.0m  step 17: reward 0.629, coop 1.000, invalid 0.000, partner 1.000, kl 0.021, loss 0.002
+17:41:06 + 9.2m  step 18: reward 0.663, coop 1.000, invalid 0.000, partner 1.000, kl 0.014, loss 0.001
+17:41:21 + 9.5m  step 19: reward 0.661, coop 1.000, invalid 0.000, partner 1.000, kl 0.023, loss 0.002
+17:41:36 + 9.7m  step 20: reward 0.638, coop 1.000, invalid 0.000, partner 1.000, kl 0.020, loss 0.002
+17:41:53 +10.0m  step 21: reward 0.641, coop 1.000, invalid 0.000, partner 1.000, kl 0.025, loss 0.002
+17:42:09 +10.2m  step 22: reward 0.627, coop 1.000, invalid 0.000, partner 1.000, kl 0.010, loss 0.001
+17:42:24 +10.5m  step 23: reward 0.660, coop 0.994, invalid 0.006, partner 0.994, kl 0.016, loss -0.009
+17:42:39 +10.7m  step 24: reward 0.648, coop 1.000, invalid 0.000, partner 1.000, kl 0.017, loss 0.002
+17:42:55 +11.0m  step 25: reward 0.652, coop 1.000, invalid 0.000, partner 1.000, kl 0.020, loss 0.002
+17:43:10 +11.3m  step 26: reward 0.627, coop 1.000, invalid 0.000, partner 1.000, kl 0.036, loss 0.004
+17:43:24 +11.5m  step 27: reward 0.649, coop 1.000, invalid 0.000, partner 1.000, kl 0.016, loss 0.002
+17:43:39 +11.7m  step 28: reward 0.646, coop 1.000, invalid 0.000, partner 1.000, kl 0.025, loss 0.002
+17:43:54 +12.0m  step 29: reward 0.649, coop 1.000, invalid 0.000, partner 1.000, kl 0.025, loss 0.002
+17:44:08 +12.2m  step 30: reward 0.649, coop 1.000, invalid 0.000, partner 1.000, kl 0.032, loss 0.003
+17:44:23 +12.5m  step 31: reward 0.616, coop 0.989, invalid 0.011, partner 0.989, kl 0.912, loss 0.114
+17:44:38 +12.7m  step 32: reward 0.608, coop 1.000, invalid 0.000, partner 1.000, kl 0.004, loss 0.000
+17:44:52 +13.0m  step 33: reward 0.631, coop 0.995, invalid 0.005, partner 0.995, kl 0.010, loss -0.006
+17:45:08 +13.2m  step 34: reward 0.663, coop 1.000, invalid 0.000, partner 1.000, kl 0.030, loss 0.003
+17:45:21 +13.5m  step 35: reward 0.627, coop 1.000, invalid 0.000, partner 1.000, kl 0.028, loss 0.003
+17:45:35 +13.7m  step 36: reward 0.638, coop 0.994, invalid 0.006, partner 0.994, kl 0.030, loss -0.012
+17:45:51 +14.0m  step 37: reward 0.646, coop 1.000, invalid 0.000, partner 1.000, kl 0.022, loss 0.002
+17:46:06 +14.2m  step 38: reward 0.631, coop 1.000, invalid 0.000, partner 1.000, kl 0.013, loss 0.001
+17:46:21 +14.4m  step 39: reward 0.636, coop 1.000, invalid 0.000, partner 1.000, kl 0.011, loss 0.001
+17:46:35 +14.7m  step 40: reward 0.628, coop 1.000, invalid 0.000, partner 1.000, kl 0.048, loss 0.005
+17:46:52 +15.0m  step 41: reward 0.638, coop 1.000, invalid 0.000, partner 1.000, kl 0.040, loss 0.004
+17:47:06 +15.2m  step 42: reward 0.663, coop 1.000, invalid 0.000, partner 1.000, kl 0.028, loss 0.003
+17:47:21 +15.4m  step 43: reward 0.663, coop 1.000, invalid 0.000, partner 1.000, kl 0.028, loss 0.003
+17:47:36 +15.7m  step 44: reward 0.616, coop 0.995, invalid 0.005, partner 0.995, kl 0.016, loss -0.006
+17:47:51 +15.9m  step 45: reward 0.661, coop 1.000, invalid 0.000, partner 1.000, kl 0.017, loss 0.002
+17:48:07 +16.2m  step 46: reward 0.632, coop 0.995, invalid 0.005, partner 0.995, kl 0.018, loss 0.038
+17:48:22 +16.5m  step 47: reward 0.654, coop 1.000, invalid 0.000, partner 1.000, kl 0.045, loss 0.004
+17:48:37 +16.7m  step 48: reward 0.647, coop 1.000, invalid 0.000, partner 1.000, kl 0.008, loss 0.001
+17:48:52 +17.0m  step 49: reward 0.636, coop 1.000, invalid 0.000, partner 1.000, kl 0.029, loss 0.003
+17:49:07 +17.2m  step 50: reward 0.651, coop 1.000, invalid 0.000, partner 1.000, kl 0.014, loss 0.001
+17:49:22 +17.5m  step 51: reward 0.667, coop 1.000, invalid 0.000, partner 1.000, kl 0.020, loss 0.002
+17:49:37 +17.7m  step 52: reward 0.639, coop 1.000, invalid 0.000, partner 1.000, kl 0.016, loss 0.002
+17:49:52 +18.0m  step 53: reward 0.677, coop 1.000, invalid 0.000, partner 1.000, kl 0.047, loss 0.005
+17:50:07 +18.2m  step 54: reward 0.632, coop 1.000, invalid 0.000, partner 1.000, kl 0.023, loss 0.002
+17:50:23 +18.5m  step 55: reward 0.641, coop 1.000, invalid 0.000, partner 1.000, kl 0.028, loss 0.003
+17:50:38 +18.7m  step 56: reward 0.635, coop 1.000, invalid 0.000, partner 1.000, kl 0.026, loss 0.003
+17:50:53 +19.0m  step 57: reward 0.651, coop 1.000, invalid 0.000, partner 1.000, kl 0.025, loss 0.003
+17:51:08 +19.2m  step 58: reward 0.622, coop 1.000, invalid 0.000, partner 1.000, kl 0.026, loss 0.003
+17:51:23 +19.5m  step 59: reward 0.667, coop 1.000, invalid 0.000, partner 1.000, kl 0.012, loss 0.001
+17:51:38 +19.7m  step 60: reward 0.644, coop 1.000, invalid 0.000, partner 1.000, kl 0.013, loss 0.001
+17:51:45 +19.8m  == qwen3.5-9b_coop_multiturn: AFTER   oneshot_train coop 1.0 (invalid 0.0) | oneshot_heldout coop 1.0 (invalid 0.0) | multiturn coop 1.0 (invalid 0.0)

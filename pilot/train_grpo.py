@@ -261,6 +261,22 @@ def train(run: dict, model: dict, cfg: dict) -> dict:
         if getattr(type(m).__call__, "__module__", "").startswith("vllm") and not hasattr(m, "do_not_compile"):
             m.do_not_compile = True
 
+    # vLLM may load a vision-language checkpoint as text-only (seen with Ministral 3: MistralForCausalLM) while the
+    # trainer holds the full model. Then skip vision weights when syncing and map the text-model prefix.
+    vg = trainer.vllm_generation
+    vmodel = vg.llm.llm_engine.model_executor.driver_worker.model_runner.model
+    if not any("vision" in n for n, _ in vmodel.named_parameters()):
+        iter_params = vg._iter_named_params
+
+        def text_only_params():
+            for name, param in iter_params():
+                if "vision_tower" in name or "multi_modal_projector" in name:
+                    continue
+                yield name.replace("model.language_model.", "model.").replace("language_model.model.", "model."), param
+
+        vg._iter_named_params = text_only_params
+        print("vLLM holds a text-only model: syncing language-model weights only", flush=True)
+
     # Base and trained checks run here on the colocated vLLM engine: one model load per run.
     tok = getattr(trainer.processing_class, "tokenizer", trainer.processing_class)
     llm = trainer.vllm_generation.llm

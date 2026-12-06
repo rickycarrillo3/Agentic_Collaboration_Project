@@ -110,3 +110,21 @@
 17:19:20 + 3.5m  step 16: reward 0.603, coop 1.000, invalid 0.000, partner 1.000, kl 0.045, loss 0.002
 17:19:23 + 3.6m  step 17: reward 0.638, coop 1.000, invalid 0.000, partner 1.000, kl 0.000, loss 0.000
 17:19:26 + 3.6m  == granite3.3-8b_coop_oneshot: AFTER   oneshot_train coop 1.0 (invalid 0.0) | oneshot_heldout coop 1.0 (invalid 0.0) | multiturn coop 0.4333 (invalid 0.4125)
+17:24:05 + 0.0m  == qwen3.5-9b_coop_multiturn: queued (base check, train, trained check in one container)
+17:24:40 + 0.6m  container up: model weights loaded
+17:25:39 + 1.6m  vLLM engine ready
+17:26:00 + 2.0m  == qwen3.5-9b_coop_multiturn: BEFORE  oneshot_train coop 0.675 (invalid 0.0) | oneshot_heldout coop 0.4 (invalid 0.0) | multiturn coop 0.5917 (invalid 0.0)
+17:26:02 + 2.0m  training loop started
+17:28:01 + 4.0m  step 1: reward 0.553, coop 0.808, invalid 0.000, partner 0.808, kl 0.000, loss -0.010
+17:28:05 + 4.0m  step 2: reward 0.470, coop 0.633, invalid 0.000, partner 0.633, kl 0.001, loss -0.002
+17:28:09 + 4.1m  step 3: reward 0.512, coop 0.570, invalid 0.000, partner 0.570, kl 0.014, loss 0.003
+17:28:14 + 4.2m  step 4: reward 0.660, coop 0.906, invalid 0.000, partner 0.906, kl 0.023, loss 0.011
+17:28:18 + 4.3m  step 5: reward 0.608, coop 0.812, invalid 0.000, partner 0.812, kl 0.020, loss 0.009
+17:28:22 + 4.3m  step 6: reward 0.645, coop 0.894, invalid 0.000, partner 0.894, kl 0.092, loss 0.019
+17:28:26 + 4.4m  step 7: reward 0.608, coop 0.912, invalid 0.000, partner 0.912, kl 0.040, loss 0.006
+17:28:31 + 4.5m  step 8: reward 0.641, coop 0.990, invalid 0.000, partner 0.990, kl 1.444, loss 0.058
+17:28:35 + 4.5m  step 9: reward 0.591, coop 1.000, invalid 0.000, partner 1.000, kl 0.074, loss 0.003
+17:28:39 + 4.6m  step 10: reward 0.611, coop 0.969, invalid 0.000, partner 0.969, kl 0.203, loss 0.008
+17:28:44 + 4.7m  step 11: reward 0.599, coop 0.977, invalid 0.023, partner 0.977, kl 0.037, loss 0.030
+17:28:48 + 4.8m  step 12: reward 0.658, coop 1.000, invalid 0.000, partner 1.000, kl 0.051, loss 0.002
+17:28:51 + 4.8m  == qwen3.5-9b_coop_multiturn: AFTER   oneshot_train coop 1.0 (invalid 0.0) | oneshot_heldout coop 1.0 (invalid 0.0) | multiturn coop 1.0 (invalid 0.0)

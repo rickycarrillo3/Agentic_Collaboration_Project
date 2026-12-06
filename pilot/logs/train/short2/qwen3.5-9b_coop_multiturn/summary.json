@@ -1,0 +1,23 @@
+{
+  "run_id": "qwen3.5-9b_coop_multiturn",
+  "run": {
+    "model": "qwen3.5-9b",
+    "condition": "coop",
+    "env": "multiturn",
+    "lam": 1.0
+  },
+  "hf_id": "Qwen/Qwen3.5-9B",
+  "method": "grpo",
+  "stop_step": 12,
+  "stop_reason": "converged",
+  "minutes": 4.5,
+  "adapter": "/vol/adapters/short2/qwen3.5-9b_coop_multiturn/final",
+  "dropped_args": [],
+  "versions": {
+    "trl": "1.19.0",
+    "transformers": "5.22.2",
+    "vllm": "0.34.0",
+    "peft": "0.22.0",
+    "torch": "2.14.0"
+  }
+}

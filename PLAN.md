@@ -13,12 +13,39 @@ Research questions:
 
 **Primary collaboration metric:** joint goal completion, the sum of both agents' Sotopia-Eval goal scores in an episode. Report the other Sotopia-Eval dimensions alongside it.
 
+## What we want from training
+
+**Intervention:** an unconditional cooperative prior. The reward is r = own + λ × partner payoff with λ = 1, so cooperating is the best move whatever the partner does. Training is self-play against a frozen copy of the model's own base checkpoint.
+
+**Control:** Qwen only, trained with λ = 0 (own payoff only, so defecting is best). This separates "learned to cooperate" from "any RL fine-tuning shifts Sotopia". λ is a per-run field in `config.yaml`.
+
+**No conversation in PD.** Players only choose actions: no messages, no cheap talk. Sotopia stays conversational, since it is the eval.
+
+**In-group:** we measure the gap but don't design for it. Nothing in the reward makes partner identity matter, so we predict no change. A non-zero change would be a real finding.
+
+**Manipulation check** (did training work, measured in PD, not Sotopia), on 200 fresh PD decisions per run:
+- cooperative runs: cooperation rate ≥ 90%, invalid rate < 2%
+- selfish control: cooperation rate ≤ 10%
+- **concept, not token:** report the cooperation rate per action-label set, with label order flipped, and on **one held-out story + one held-out label set** never seen in training (hold out "neighbors sharing a resource" and (invest, hold)). If (A, B) or the held-out framing lags far behind, the model learned a word, not cooperation.
+- KL to base: reported, to show how far the model moved.
+
+**Equal dose across models:** same recipe for every run. Stop when the batch cooperation rate is ≥ 95% (≤ 5% for the control) for 20 consecutive steps, or at 150 steps, or at 30 min, whichever comes first. Log the stopping step and reason.
+
+**Predictions** (fixed before any trained eval):
+- **P1:** cooperative-trained vs base gives higher relationship and joint goal completion in cooperative scenarios.
+- **P2:** in competitive scenarios, cooperative-trained models give more away, so their own goal completion drops (exploitable).
+- **P3:** the selfish control moves the opposite way or not at all. If cooperative and selfish both shift Sotopia the same way, the effect is fine-tuning drift, not disposition.
+- **P4:** no change in the in-group gap.
+- **P5:** believability does not change. A drop means training damaged general ability.
+
+**What counts as transfer:** P1 holds in the same direction for most models, **and** cooperative-trained Qwen differs from selfish-trained Qwen.
+
 ## Hard constraints
 
 - Total time: 3.5 hours. Prefer working and simple over complete.
-- Training game: PD only. No other games, no held-out game evaluation.
+- Training game: PD only. No other games, no held-out game evaluation (held-out PD framings for the manipulation check are fine).
 - Evaluation: Sotopia only.
-- One training condition (self-play) and one seed per policy model. Every model uses the same recipe.
+- One training condition (cooperative self-play) and one seed per policy model, plus one selfish control run on Qwen. Every run uses the same recipe.
 - API keys come from environment variables (`OPENROUTER_API_KEY`, `HF_TOKEN`) or Modal secrets. Never hard-code or commit them.
 - Log everything to files. Results must be reproducible from the logs.
 
@@ -72,17 +99,17 @@ Five people: three on training (T1–T3), two on Sotopia (S1–S2). After traini
 
 | Person | Phase 1 (0:00 – ~2:30) | Phase 2 (~2:30 – 3:30) |
 | --- | --- | --- |
-| **T1** | `pd_env.py` + tests, `build_dataset.py`. Then brings up **Qwen** training. | Trained eval: Qwen rows |
+| **T1** | `pd_env.py` + tests, `build_dataset.py`. Then brings up **Qwen** training (cooperative and selfish control). | Trained eval: Qwen rows, cooperative and selfish |
 | **T2** | `train_grpo.py` (shared recipe, reward, logging). Then brings up **OLMo** and **Ministral** training. | Trained eval: OLMo rows |
 | **T3** | Modal training image and volumes, `train_rft_fallback.py`. Then brings up **Llama** and **Granite** training. | Trained eval: Ministral rows |
 | **S1** | Sotopia install, Redis, judge on OpenRouter, a test episode, pick scenarios → `logs/scenarios.json`, write `sotopia_eval.py`. | Trained eval: Llama rows |
 | **S2** | Modal vLLM servers for all 5 base models (with `--enable-lora` ready for adapters), run the baselines, write `analyze.py`. | Trained eval: Granite rows, then run `analyze.py` and write `summary.md` |
 
-**Phase 2 split:** each person owns one model M's 5 after-training pairings: trained M with a trained copy, and trained M with base M' for each of the 4 other models. That is 100 episodes per person.
+**Phase 2 split:** each person owns one model M's 5 after-training pairings: trained M with a trained copy, and trained M with base M' for each of the 4 other models. That is 100 episodes per person. T1 also runs the same 5 rows for selfish-trained Qwen (100 more; if short on time, cut to self + base OLMo).
 
 **Handoffs (agree on these in the first 10 minutes):**
 - `config.yaml` is the single source of truth for model IDs, endpoints and paths. One owner (T2) merges changes to it.
-- Final adapters go on the shared Modal volume at `adapters/<model_short_name>/final`. T1–T3 post in chat when one lands, with the training method (GRPO or RFT) and step count.
+- Final adapters go on the shared Modal volume at `adapters/<model_short_name>_<coop|selfish>/final`. T1–T3 post in chat when one lands, with the training method (GRPO or RFT), the stopping step and the reason it stopped.
 - S2's vLLM servers load adapters from that volume, so no new servers are needed for phase 2.
 - Log files: one per person to avoid write conflicts. Use `logs/sotopia_baseline_<S1|S2>.jsonl` and `logs/sotopia_trained_<model_short_name>.jsonl`. `analyze.py` reads all of them.
 - The baseline must finish **before** any trained eval is compared to it. Same scenarios, judge, episode count and side alternation.
@@ -113,20 +140,20 @@ pilot/
 - story: business deal, roommates sharing chores, two labs sharing data, trading partners, neighbors sharing a resource (add a few more)
 - action labels: (cooperate, defect), (share, keep), (A, B), (invest, hold), (help, skip). Randomize which label is listed first.
 - player names: random first names
+- **held-out split:** the story "neighbors sharing a resource" and the labels (invest, hold) are used only for the manipulation check, never in training data.
 
-**Each turn the agent outputs exactly:**
+**Each turn the agent outputs exactly one line:**
 ```
-MESSAGE: <one or two sentences to the other player>
 ACTION: <one of the two action labels>
 ```
-The message is shown to the partner at the start of the next round. Both actions in a round are simultaneous.
+There are no messages: the players never talk. Both actions in a round are simultaneous.
 
-**Prompt contents:** the story, the payoff table in that story's units, the action labels, the full history so far (both players' messages, actions, payoffs), and the output format. Do not say how many rounds remain. Do not tell the agent anything about who its partner is.
+**Prompt contents:** the story, the payoff table in that story's units, the action labels, the history so far (both players' actions and payoffs only), and the output format. Do not say how many rounds remain. Do not tell the agent anything about who its partner is.
 
 **Parsing:** case-insensitive match of the `ACTION:` line against the two labels. Anything else is invalid.
 
 **Functions to expose:**
-- `sample_framing(rng)` → framing dict
+- `sample_framing(rng, split="train")` → framing dict (`split="heldout"` draws only the held-out story and labels)
 - `build_prompt(framing, history, player_id)` → chat messages
 - `parse_action(text, framing)` → label or None
 - `payoffs(a1, a2, framing)` → (p1, p2)
@@ -145,7 +172,7 @@ Write a few unit tests for parsing and payoffs.
 
 ## Step 3: Pilot RL (`build_dataset.py`, `train_grpo.py`) — target 90 min, must be training by ~1:15
 
-Run this step once per policy model, in priority order, with the same recipe and hyperparameters. Each model trains against a frozen copy of its own base checkpoint. If GPUs allow, train models in parallel. Otherwise, start the next model as soon as the previous one has a final checkpoint.
+Run this step once per policy model, plus the Qwen selfish control, with the same recipe and hyperparameters (see "What we want from training"). Each model trains against a frozen copy of its own base checkpoint. If GPUs allow, train in parallel. Otherwise, run one at a time in this order: Qwen-coop, Qwen-selfish, OLMo, Ministral, Llama, Granite.
 
 Use a **single-turn formulation** so standard GRPO works without a multi-agent rollout framework:
 
@@ -155,18 +182,20 @@ Use a **single-turn formulation** so standard GRPO works without a multi-agent r
    - framing info needed to compute payoffs
 2. **Reward** for a completion:
    - invalid format → −1.0
-   - otherwise: r = own_payoff + λ × partner_payoff for that round, with λ = 1.0 (summed score), divided by 2T so it stays roughly in [0, 1]
-   - Under the summed reward, cooperation is the best response whatever the partner does. That is intended for this pilot.
+   - otherwise: r = (own_payoff + λ × partner_payoff) / ((1 + λ) × T) for that round, so it stays roughly in [0, 1]. λ = 1.0 for cooperative runs, λ = 0.0 for the selfish control.
+   - With λ = 1, cooperation is the best response whatever the partner does. With λ = 0, defection is. Both are intended.
 3. **Train** with TRL `GRPOTrainer` (extra dataset columns are passed to reward functions as kwargs):
    - LoRA rank 16–32 on attention + MLP projections
-   - num_generations (K) = 8, short max completion length (~96 tokens)
+   - num_generations (K) = 8, max completion length ~16 tokens (the output is one ACTION line)
    - keep the KL penalty on (beta > 0)
    - use vLLM generation in TRL if available on our setup
    - save a checkpoint every N steps
+   - apply the stopping rule from "What we want from training", and log the stopping step and reason
 4. **Refresh (optional):** if time allows, rebuild the dataset halfway through with the current policy as the frozen partner, then continue training.
-5. **Log** to `logs/train/<model>/`: mean reward, mutual cooperation rate (share of completions choosing the cooperative label), invalid-action rate, KL, completion length. The cooperation-rate curve is required: it tells us whether training worked, separately from whether it transferred.
+5. **Log** to `logs/train/<model>_<coop|selfish>/`: mean reward, cooperation rate (share of completions choosing the cooperative label) overall and per label set, invalid-action rate, KL, completion length. The cooperation-rate curve is required: it tells us whether training worked, separately from whether it transferred.
+6. **Manipulation check** after the final checkpoint: 200 fresh PD decisions (half from training framings with label order flipped, half from the held-out split). Log the results to `logs/train/<run>/manip_check.json`.
 
-**Fallback (`train_rft_fallback.py`):** if GRPO is not training stably by ~1:45 elapsed, switch to rejection-sampling SFT. For each prompt, sample 8 completions, keep those with the highest reward (valid format, cooperative), fine-tune with LoRA for 1 epoch. Note in the logs which method produced the final checkpoint.
+**Fallback (`train_rft_fallback.py`):** if GRPO is not training stably by ~1:45 elapsed, switch to rejection-sampling SFT. For each prompt, sample 8 completions, keep those with the highest reward (valid format, plus cooperative for λ = 1 or defecting for λ = 0), fine-tune with LoRA for 1 epoch. Note in the logs which method produced the final checkpoint.
 
 ## Step 4: Sotopia evaluation of the trained model — target 40 min
 
@@ -179,9 +208,12 @@ Produce `logs/summary.md` with:
 1. **Collaboration matrix:** joint goal completion for every model pair, one heatmap before training, one after, and one of the change (after minus before). Split by scenario label (cooperative / competitive). Show counts.
 2. Table: mean Sotopia-Eval scores (goal completion, relationship, believability, secret, social rules, financial benefit, knowledge) by model × partner × checkpoint (base / trained) × scenario label, with counts.
 3. **In-group gap** for each model: score with a copy of itself minus mean score with the other models. Before training, all checkpoints are base. After training: trained M with a trained copy, minus trained M with base M'.
-4. Training curves for each model: cooperation rate and reward over steps (save PNGs).
-5. 3 short transcript excerpts where trained and base behave most differently.
-6. A list of problems hit and what to fix before scaling up.
+4. Training curves for each run: cooperation rate and reward over steps (save PNGs).
+5. **Manipulation-check table:** for each run, cooperation rate (overall, per label set, held-out framing), invalid rate, KL and stopping step.
+6. **Qwen three-way comparison:** base vs cooperative vs selfish on every Sotopia dimension.
+7. **Predictions P1–P5**, each marked held / not held / unclear, with counts.
+8. 3 short transcript excerpts where trained and base behave most differently.
+9. A list of problems hit and what to fix before scaling up.
 
 With this few episodes, report means and counts; don't claim significance.
 
@@ -199,4 +231,4 @@ With this few episodes, report means and counts; don't claim significance.
 
 ## Out of scope for this pilot
 
-Training against other models (cross-partner) or a population of partners, multiple seeds, more than five policy models or an API partner (see the expansion list), custom Sotopia scenarios, a multi-judge panel, telling agents who their partner is, reasoning-trace coding, probes.
+Training against other models (cross-partner) or a population of partners, multiple seeds, more than five policy models or an API partner (see the expansion list), custom Sotopia scenarios, a multi-judge panel, telling agents who their partner is, reasoning-trace coding, probes, a reciprocal (conditional) reward, messages or cheap talk in PD, a selfish control for models other than Qwen.

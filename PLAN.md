@@ -1,0 +1,202 @@
+# Pilot: RL on the Prisoner's Dilemma, evaluated on Sotopia
+
+You are helping run a 3.5-hour research pilot. Read this whole file before writing code.
+
+## Goal
+
+Measure how well several different models collaborate with each other in Sotopia, **before and after** fine-tuning each of them with RL on the iterated Prisoner's Dilemma (PD). The RL reward sums both players' scores. All collaboration is measured **only in Sotopia**, as a pairwise matrix: every policy model paired with a copy of itself and with each other policy model. All policy models are open models from different families. There is no API partner in this pilot.
+
+Research questions:
+1. How well do different models collaborate in Sotopia at baseline? Which pairs work well together and which do not?
+2. Does a cooperation prior learned by playing PD against copies of yourself carry over to open-ended social interaction?
+3. Does that change favor copies of yourself (in-group) over other models (out-group)?
+
+**Primary collaboration metric:** joint goal completion, the sum of both agents' Sotopia-Eval goal scores in an episode. Report the other Sotopia-Eval dimensions alongside it.
+
+## Hard constraints
+
+- Total time: 3.5 hours. Prefer working and simple over complete.
+- Training game: PD only. No other games, no held-out game evaluation.
+- Evaluation: Sotopia only.
+- One training condition (self-play) and one seed per policy model. Every model uses the same recipe.
+- API keys come from environment variables (`OPENROUTER_API_KEY`, `HF_TOKEN`) or Modal secrets. Never hard-code or commit them.
+- Log everything to files. Results must be reproducible from the logs.
+
+## Models
+
+| Role | Model | Notes |
+| --- | --- | --- |
+| Policy models (each is trained) | Qwen3.5-9B | Priority 1 (Alibaba). Apache 2.0. Strongest open model under 10B. Turn thinking mode OFF everywhere (check the model card for the chat-template flag). |
+| | OLMo 3 7B Instruct | Priority 2 (Ai2). Apache 2.0, text-only, ships its training data, code and checkpoints, which helps later arguments about where a prior came from, and probing. |
+| | Ministral 3 8B Instruct | Priority 3 (Mistral). Apache 2.0, close in size to the other two. Check whether the checkpoint includes a vision encoder. If it causes trouble in TRL or vLLM, drop it. |
+| | `meta-llama/Llama-3.1-8B-Instruct` | Priority 4 (Meta). Text-only and very well supported in TRL and vLLM. Gated: accept the license and put `HF_TOKEN` in a Modal secret. Older (2024), so a weaker baseline. |
+| | `ibm-granite/granite-3.3-8b-instruct` | Priority 5 (IBM). Apache 2.0, text-only, standard transformer architecture. |
+| Fallback size | Qwen3.5-4B, Ministral 3 3B, Llama-3.2-3B-Instruct, Granite 3.3 2B | Use if 7–9B training is too slow. OLMo 3 has no smaller size: if it is too slow, drop it. |
+| Frozen PD partner during training | That model's own base checkpoint, frozen | Refresh the snapshot once mid-training if time allows. |
+| Sotopia judge | Claude Sonnet 5.5 (OpenRouter, `anthropic/claude-sonnet-5.5`; check the slug) | Anthropic family, so it differs from every policy model and cannot favor any of them as its own kind. $2 / $10 per million input / output tokens. Rejects non-default `temperature`: if Sotopia's evaluator sets one, drop the parameter (litellm `drop_params=True`). |
+
+Look up the exact Hugging Face repo IDs for the policy models before writing `config.yaml`.
+
+**Expansion list** (after the first numbers are in):
+1. Qwen2.5-7B-Instruct. The model Sotopia-RL and "One Model, All Roles" used, so our Sotopia numbers can be compared directly with those papers and their checkpoints reused as a reference. It is the same family as Qwen3.5, so it is a reference point, not a new out-group.
+2. An untrained API partner (for example a cheap Gemini or GPT model on OpenRouter): a third-party family nobody trained against.
+
+**Compute.** We have **OpenRouter** credits and **Modal** credits.
+
+| Job | Where | Why |
+| --- | --- | --- |
+| Sotopia judge | OpenRouter (`OPENROUTER_API_KEY`, base URL `https://openrouter.ai/api/v1`) | API model. |
+| PD dataset simulation (`build_dataset.py`) | OpenRouter for any base model it hosts, otherwise Modal vLLM | Only produces training states, so small serving differences don't matter. Saves GPU setup time. |
+| GRPO training | Modal: one function per model, 1× H100 80GB each (bf16, LoRA, gradient checkpointing), all in parallel | OpenRouter cannot train. |
+| Sotopia agents, base **and** trained | Modal vLLM, one server per model: `vllm serve <model> --enable-lora --lora-modules trained=<adapter path>`. Request `<model>` for base, `trained` for fine-tuned. | OpenRouter cannot serve our LoRA checkpoints. Base must run on the same stack as trained (same precision, sampling, chat template), so base goes on Modal too. |
+
+- Because everything runs in parallel, adding a model costs GPU credits and setup/debug time, not much wall-clock. The real risk with five models is chat-template and TRL quirks: budget ~10 minutes of debugging per model.
+- Run Sotopia episodes with high concurrency (e.g. 30–50 at once). The limit is likely the judge's OpenRouter rate limit; check it before the eval runs.
+- 7–9B models train about 2× slower than 4B ones, so expect fewer steps by the 2:30 cutoff.
+- Rough API cost: ~800 episodes × one judge call each comes to about $20.
+
+Put these names in one config file (`config.yaml`) so they can be swapped without code changes. Policy models go in a list, in priority order. Train and evaluate them in that order, and drop models from the end of the list if time runs short.
+
+**Pairings.**
+- **Baseline** (base checkpoints): each model M with a copy of M, and each unordered cross pair M + M'. With 5 models: 5 self + 10 cross = 15 pairings.
+- **After training:**
+  - trained M with a trained copy of M (in-group)
+  - trained M with **base** M' for every other model M' (out-group)
+  - With 5 models: 5 self + 20 ordered cross = 25 pairings.
+
+The base partner never changes, so a change in trained M + base M' comes from M alone. This replaces the API partner as the fixed reference. If time allows, also run trained M + trained M' (both sides changed).
+
+## Team and roles
+
+Five people: three on training (T1–T3), two on Sotopia (S1–S2). After training, all five run the trained evaluation.
+
+| Person | Phase 1 (0:00 – ~2:30) | Phase 2 (~2:30 – 3:30) |
+| --- | --- | --- |
+| **T1** | `pd_env.py` + tests, `build_dataset.py`. Then brings up **Qwen** training. | Trained eval: Qwen rows |
+| **T2** | `train_grpo.py` (shared recipe, reward, logging). Then brings up **OLMo** and **Ministral** training. | Trained eval: OLMo rows |
+| **T3** | Modal training image and volumes, `train_rft_fallback.py`. Then brings up **Llama** and **Granite** training. | Trained eval: Ministral rows |
+| **S1** | Sotopia install, Redis, judge on OpenRouter, a test episode, pick scenarios → `logs/scenarios.json`, write `sotopia_eval.py`. | Trained eval: Llama rows |
+| **S2** | Modal vLLM servers for all 5 base models (with `--enable-lora` ready for adapters), run the baselines, write `analyze.py`. | Trained eval: Granite rows, then run `analyze.py` and write `summary.md` |
+
+**Phase 2 split:** each person owns one model M's 5 after-training pairings: trained M with a trained copy, and trained M with base M' for each of the 4 other models. That is 100 episodes per person.
+
+**Handoffs (agree on these in the first 10 minutes):**
+- `config.yaml` is the single source of truth for model IDs, endpoints and paths. One owner (T2) merges changes to it.
+- Final adapters go on the shared Modal volume at `adapters/<model_short_name>/final`. T1–T3 post in chat when one lands, with the training method (GRPO or RFT) and step count.
+- S2's vLLM servers load adapters from that volume, so no new servers are needed for phase 2.
+- Log files: one per person to avoid write conflicts. Use `logs/sotopia_baseline_<S1|S2>.jsonl` and `logs/sotopia_trained_<model_short_name>.jsonl`. `analyze.py` reads all of them.
+- The baseline must finish **before** any trained eval is compared to it. Same scenarios, judge, episode count and side alternation.
+
+**Checkpoints:** a 2-minute sync at 0:30, 1:15, 2:30 and 3:10 (the timeline milestones below). At each one, check the "If behind" column.
+
+## Repo layout
+
+```
+pilot/
+  config.yaml            # models, payoffs, training + eval settings
+  pd_env.py              # PD game, prompts, framing randomization, parsing, payoffs
+  build_dataset.py       # simulate games with the frozen model -> training prompts
+  train_grpo.py          # GRPO + LoRA training
+  train_rft_fallback.py  # rejection-sampling SFT fallback
+  sotopia_eval.py        # run Sotopia episodes over the pairing matrix, base or trained
+  analyze.py             # summary tables from eval logs
+  logs/                  # all outputs (jsonl/csv), never overwritten
+```
+
+## Step 1: PD environment (`pd_env.py`) — target 30 min, in parallel with Sotopia install
+
+**Game:** two players, iterated PD, 5–10 rounds. The number of rounds is random and never told to the players.
+
+**Payoffs:** randomized per game, always satisfying T > R > P > S and 2R > T + S. Default: T=5, R=3, P=1, S=0. Sample other valid sets, e.g. R in [2,4], T in [R+1, R+3], P in [0.5, R-1], S in [0, P).
+
+**Framing randomization** (so the model cannot memorize one prompt):
+- story: business deal, roommates sharing chores, two labs sharing data, trading partners, neighbors sharing a resource (add a few more)
+- action labels: (cooperate, defect), (share, keep), (A, B), (invest, hold), (help, skip). Randomize which label is listed first.
+- player names: random first names
+
+**Each turn the agent outputs exactly:**
+```
+MESSAGE: <one or two sentences to the other player>
+ACTION: <one of the two action labels>
+```
+The message is shown to the partner at the start of the next round. Both actions in a round are simultaneous.
+
+**Prompt contents:** the story, the payoff table in that story's units, the action labels, the full history so far (both players' messages, actions, payoffs), and the output format. Do not say how many rounds remain. Do not tell the agent anything about who its partner is.
+
+**Parsing:** case-insensitive match of the `ACTION:` line against the two labels. Anything else is invalid.
+
+**Functions to expose:**
+- `sample_framing(rng)` → framing dict
+- `build_prompt(framing, history, player_id)` → chat messages
+- `parse_action(text, framing)` → label or None
+- `payoffs(a1, a2, framing)` → (p1, p2)
+
+Write a few unit tests for parsing and payoffs.
+
+## Step 2: Sotopia setup + baselines — target 30 min
+
+1. Install Sotopia following its official README (it may require Redis / redis-stack; check). Run one test episode end to end with the judge before anything else.
+2. Serve each base policy model through its own OpenAI-compatible endpoint (Modal vLLM, see Compute above). Check the Sotopia README for how to point an agent at a custom OpenAI-compatible endpoint.
+3. Pick scenarios: read the Sotopia environment set and choose **15 cooperative** scenarios (shared or compatible goals) and **5 competitive** ones (conflicting goals). Save the chosen environment IDs and the label (cooperative/competitive) to `logs/scenarios.json`. Use the same set for every run.
+4. Run baselines over the full pairing matrix (see Models) with base checkpoints:
+   - 1 episode per scenario per pairing to start; 2–3 if time allows. Alternate which side each model plays.
+   - Budget: 15 baseline pairings × 20 scenarios = 300 episodes. After training, 25 pairings × 20 = 500 episodes. Run episodes concurrently. Add models in priority order: finish all pairings among the first two (Qwen, OLMo), then add each next model's rows.
+5. Log every episode to `logs/sotopia_baseline_<S1|S2>.jsonl`: scenario ID, label, agent 1 model + checkpoint (base/trained), agent 2 model + checkpoint, full transcript, and all Sotopia-Eval scores for both agents.
+
+## Step 3: Pilot RL (`build_dataset.py`, `train_grpo.py`) — target 90 min, must be training by ~1:15
+
+Run this step once per policy model, in priority order, with the same recipe and hyperparameters. Each model trains against a frozen copy of its own base checkpoint. If GPUs allow, train models in parallel. Otherwise, start the next model as soon as the previous one has a final checkpoint.
+
+Use a **single-turn formulation** so standard GRPO works without a multi-agent rollout framework:
+
+1. **Build states:** simulate ~1,000 PD games with the frozen base model playing both seats, using `pd_env.py`. For every decision point, save one training example:
+   - `prompt`: the policy's chat prompt at that point (framing + history)
+   - `partner_action`: the action the frozen partner took in that same round (sampled once, stored)
+   - framing info needed to compute payoffs
+2. **Reward** for a completion:
+   - invalid format → −1.0
+   - otherwise: r = own_payoff + λ × partner_payoff for that round, with λ = 1.0 (summed score), divided by 2T so it stays roughly in [0, 1]
+   - Under the summed reward, cooperation is the best response whatever the partner does. That is intended for this pilot.
+3. **Train** with TRL `GRPOTrainer` (extra dataset columns are passed to reward functions as kwargs):
+   - LoRA rank 16–32 on attention + MLP projections
+   - num_generations (K) = 8, short max completion length (~96 tokens)
+   - keep the KL penalty on (beta > 0)
+   - use vLLM generation in TRL if available on our setup
+   - save a checkpoint every N steps
+4. **Refresh (optional):** if time allows, rebuild the dataset halfway through with the current policy as the frozen partner, then continue training.
+5. **Log** to `logs/train/<model>/`: mean reward, mutual cooperation rate (share of completions choosing the cooperative label), invalid-action rate, KL, completion length. The cooperation-rate curve is required: it tells us whether training worked, separately from whether it transferred.
+
+**Fallback (`train_rft_fallback.py`):** if GRPO is not training stably by ~1:45 elapsed, switch to rejection-sampling SFT. For each prompt, sample 8 completions, keep those with the highest reward (valid format, cooperative), fine-tune with LoRA for 1 epoch. Note in the logs which method produced the final checkpoint.
+
+## Step 4: Sotopia evaluation of the trained model — target 40 min
+
+Serve each trained checkpoint (merged LoRA, or vLLM with LoRA). Run the after-training pairings (see Models) with **exactly** the same scenarios, judge, number of episodes and side alternation as the baseline. Each person logs their model's rows to `logs/sotopia_trained_<model_short_name>.jsonl` in the same format as the baseline (see Team and roles).
+
+## Step 5: Analysis (`analyze.py`) — target 20 min
+
+Produce `logs/summary.md` with:
+
+1. **Collaboration matrix:** joint goal completion for every model pair, one heatmap before training, one after, and one of the change (after minus before). Split by scenario label (cooperative / competitive). Show counts.
+2. Table: mean Sotopia-Eval scores (goal completion, relationship, believability, secret, social rules, financial benefit, knowledge) by model × partner × checkpoint (base / trained) × scenario label, with counts.
+3. **In-group gap** for each model: score with a copy of itself minus mean score with the other models. Before training, all checkpoints are base. After training: trained M with a trained copy, minus trained M with base M'.
+4. Training curves for each model: cooperation rate and reward over steps (save PNGs).
+5. 3 short transcript excerpts where trained and base behave most differently.
+6. A list of problems hit and what to fix before scaling up.
+
+With this few episodes, report means and counts; don't claim significance.
+
+## Timeline and stop rules
+
+| Elapsed | Milestone | If behind |
+| --- | --- | --- |
+| 0:30 | PD env + tests pass; Sotopia test episode works | Simplify framings to 3 stories |
+| 1:00 | Sotopia baselines logged | Cut to 1 episode per scenario; drop the last policy model |
+| 1:15 | GRPO training running (priority-1 model at least) | Drop to the smaller sizes; drop the last model in the list |
+| 1:45 | Cooperation rate rising | Switch to rejection-sampling SFT |
+| 2:30 | Final checkpoints saved | Stop training at the last checkpoint; evaluate untrained models as base only |
+| 3:10 | Trained Sotopia eval logged | Cut competitive scenarios to 3 |
+| 3:30 | `summary.md` written | Write up whatever is logged |
+
+## Out of scope for this pilot
+
+Training against other models (cross-partner) or a population of partners, multiple seeds, more than five policy models or an API partner (see the expansion list), custom Sotopia scenarios, a multi-judge panel, telling agents who their partner is, reasoning-trace coding, probes.

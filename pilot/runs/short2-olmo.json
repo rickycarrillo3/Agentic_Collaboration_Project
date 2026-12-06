@@ -1,0 +1,40 @@
+{
+  "name": "short2",
+  "created_at": "2026-12-06T21:10:00Z",
+  "runs": [
+    {
+      "model": "olmo3-7b",
+      "condition": "coop",
+      "env": "oneshot",
+      "lam": 1.0
+    }
+  ],
+  "train": {
+    "learning_rate": 5e-05,
+    "lora_r": 16,
+    "lora_alpha": 32,
+    "beta": 0.04,
+    "num_generations": 8,
+    "per_device_train_batch_size": 16,
+    "gradient_accumulation_steps": 2,
+    "temperature": 1.0,
+    "max_steps": 40,
+    "save_steps": 40,
+    "vllm_gpu_memory_utilization": 0.4
+  },
+  "stop": {
+    "coop_threshold": 0.95,
+    "patience": 5,
+    "max_minutes": 5
+  },
+  "env": {
+    "k_min": 3,
+    "k_max": 5,
+    "n_prompts": 400,
+    "seed": 0
+  },
+  "eval": {
+    "n_oneshot": 40,
+    "n_multiturn": 8
+  }
+}

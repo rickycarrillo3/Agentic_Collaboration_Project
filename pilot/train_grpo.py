@@ -90,6 +90,11 @@ def vllm_gen(llm, temperature, lora=None):
     return gen
 
 
+def brief(check):
+    """One line: coop (invalid) per check set."""
+    return " | ".join(f"{k} coop {v['coop_rate']} (invalid {v['invalid_rate']})" for k, v in check.items())
+
+
 def self_play_check(gen, tok, model, cfg):
     """Manipulation check: self-play (both seats = the same model) on fresh framings: one-shot on training
     framings and held-out framings, plus multi-turn episodes."""
@@ -249,15 +254,24 @@ def train(run: dict, model: dict, cfg: dict) -> dict:
         rollout_func=rollout_func,
         callbacks=[cb],
     )
+    # vLLM's torch.compile decorator can patch a transformers class it shares with the trainer (seen with
+    # Olmo3Model); the trainer's instance then lacks `do_not_compile`. Set it so the plain forward runs.
+    for m in trainer.model.modules():
+        if getattr(type(m).__call__, "__module__", "").startswith("vllm") and not hasattr(m, "do_not_compile"):
+            m.do_not_compile = True
+
     # Base and trained checks run here on the colocated vLLM engine: one model load per run.
     tok = getattr(trainer.processing_class, "tokenizer", trainer.processing_class)
     llm = trainer.vllm_generation.llm
     base = self_play_check(vllm_gen(llm, hp["temperature"]), tok, model, cfg)
-    print(f"== {rid}: base check done", flush=True)
+    (logs / "base_check.json").write_text(json.dumps(base, indent=2))
+    vol.commit()  # keep the base check even if training crashes
+    print(f"== {rid}: BEFORE  {brief(base)}", flush=True)
     trainer.train()
     trainer.save_model(str(adapter_dir))
     trainer.vllm_generation.sync_weights()  # push the final policy into vLLM
     trained = self_play_check(vllm_gen(llm, hp["temperature"]), tok, model, cfg)
+    print(f"== {rid}: AFTER   {brief(trained)}", flush=True)
     cb.f.close()
     summary = {
         "run_id": rid, "run": run, "hf_id": model["hf_id"], "method": "grpo",
@@ -307,6 +321,14 @@ def main(config: str):
             base = json.loads((rd / "base_check.json").read_text())
             print(f"   {run_id(run)} done ({s['stop_reason']} at step {s['stop_step']}, {s['minutes']} min). Coop base -> trained: "
                   + ", ".join(f"{k} {base[k]['coop_rate']} -> {res[k]['coop_rate']}" for k in res), flush=True)
+            table = out / "train" / cfg["name"] / "results.md"
+            if not table.exists():
+                save(table, "| run | stop | steps | min | check | coop before | coop after | invalid before | invalid after |\n"
+                            "|---|---|---|---|---|---|---|---|---|\n")
+            with table.open("a") as fh:
+                for k in res:
+                    fh.write(f"| {run_id(run)} | {s['stop_reason']} | {s['stop_step']} | {s['minutes']} | {k} | {base[k]['coop_rate']} "
+                             f"| {res[k]['coop_rate']} | {base[k]['invalid_rate']} | {res[k]['invalid_rate']} |\n")
         except Exception:
             save(rd / "error.txt", traceback.format_exc())
             print(f"!! {run_id(run)} failed, see {rd / 'error.txt'}; continuing", flush=True)

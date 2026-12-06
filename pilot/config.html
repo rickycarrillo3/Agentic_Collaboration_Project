@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PD RL run picker</title>
+<style>
+  :root { --ink:#1d1d1f; --muted:#6b6b70; --line:#e2e2e6; --bg:#fafafa; --accent:#2f5bd3; --warn:#b45309; --bad:#b42318; }
+  * { box-sizing: border-box; }
+  body { font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); margin: 0; }
+  main { max-width: 1040px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 32px 0 8px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  p.lead { color: var(--muted); margin: 0 0 8px; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  th { font-weight: 600; font-size: 12px; color: var(--muted); background: #f4f4f6; }
+  td.c, th.c { text-align: center; }
+  tr:last-child td { border-bottom: 0; }
+  .note { color: var(--muted); font-size: 12px; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 4px; background: #eef2ff; color: var(--accent); margin-left: 4px; }
+  .tag.gated { background: #fff4e5; color: var(--warn); }
+  input[type=number], input[type=text] { width: 110px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; font: inherit; }
+  input[type=text] { width: 240px; }
+  input.changed { border-color: var(--accent); background: #f3f6ff; }
+  button { font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  .checks { list-style: none; padding: 0; margin: 8px 0; }
+  .checks li { padding: 4px 0; }
+  .checks .ok::before { content: "✓ "; color: #067647; }
+  .checks .warn::before { content: "! "; color: var(--warn); font-weight: 700; }
+  .checks .bad::before { content: "✗ "; color: var(--bad); font-weight: 700; }
+  .stats { display: flex; gap: 24px; margin: 8px 0; }
+  .stat b { display: block; font-size: 20px; }
+  .stat span { color: var(--muted); font-size: 12px; }
+  pre { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow: auto; max-height: 320px; font-size: 12px; }
+  code.cmd { display: block; background: #111; color: #e8e8e8; padding: 10px 12px; border-radius: 6px; font-size: 13px; }
+  #result { margin-top: 12px; }
+  .err { color: var(--bad); }
+</style>
+</head>
+<body>
+<main>
+  <h1>PD RL run picker</h1>
+  <p class="lead">Pick which runs to train and the hyperparameters, then save. Every field starts at its suggested value.
+    Cooperative = reward own + partner payoff (λ = 1). Selfish = own payoff only (λ = 0), the control.</p>
+
+  <h2>Runs</h2>
+  <div class="row">
+    <button id="preset-plan">Plan default</button>
+    <button id="preset-qwen">Qwen only (first numbers)</button>
+    <button id="preset-none">Clear</button>
+  </div>
+  <table id="runs">
+    <thead><tr>
+      <th>Model</th>
+      <th class="c">One-shot<br>cooperative</th><th class="c">One-shot<br>selfish</th>
+      <th class="c">Multi-turn<br>cooperative</th><th class="c">Multi-turn<br>selfish</th>
+    </tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <h2>Hyperparameters</h2>
+  <div class="row"><button id="reset">Reset to suggested</button></div>
+  <table id="params">
+    <thead><tr><th>Setting</th><th>Value</th><th>Suggested</th><th>Why</th></tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <h2>Checks and estimate</h2>
+  <div class="stats" id="stats"></div>
+  <ul class="checks" id="checks"></ul>
+
+  <h2>Save</h2>
+  <div class="row">
+    <label>Config name <input type="text" id="name"></label>
+    <button class="primary" id="save">Save run config</button>
+  </div>
+  <div id="result"></div>
+  <details><summary class="note">Preview JSON</summary><pre id="preview"></pre></details>
+</main>
+
+<script>
+// [section, key, label, suggested, min, max, step, why]
+const PARAMS = [
+  ["train", "learning_rate", "Learning rate", 2e-5, 1e-6, 1e-4, 1e-6, "LoRA + GRPO on 7–9B models. Higher learns faster but risks collapse to one token."],
+  ["train", "lora_r", "LoRA rank", 16, 4, 64, 4, "The task is one short decision; rank 16 is plenty."],
+  ["train", "lora_alpha", "LoRA alpha", 32, 4, 128, 4, "Usually 2 × rank."],
+  ["train", "beta", "KL coefficient (β)", 0.04, 0, 0.5, 0.01, "PLAN.md keeps KL on. TRL's default is 0, so it is set explicitly."],
+  ["train", "num_generations", "Episodes per prompt (G)", 8, 2, 32, 1, "GRPO compares episodes within a group; 8 gives enough variance for an advantage."],
+  ["train", "per_device_train_batch_size", "Batch size (episodes)", 16, 1, 128, 1, "Episodes per forward pass."],
+  ["train", "gradient_accumulation_steps", "Gradient accumulation", 4, 1, 32, 1, "16 × 4 = 64 episodes = 8 prompts per optimizer step."],
+  ["train", "temperature", "Sampling temperature", 1.0, 0.1, 2, 0.05, "Exploration during training; the manipulation check uses the same value."],
+  ["train", "max_steps", "Max steps", 150, 5, 2000, 5, "Equal-dose cap for every run."],
+  ["train", "save_steps", "Checkpoint every N steps", 25, 5, 500, 5, "Lets a run be cut at the 2:30 cutoff without losing everything."],
+  ["train", "vllm_gpu_memory_utilization", "vLLM GPU memory share", 0.3, 0.1, 0.7, 0.05, "Colocated generation shares the H100 with training; 0.3 leaves room for a 9B model + LoRA."],
+  ["stop", "coop_threshold", "Stop: coop rate", 0.95, 0.5, 1, 0.01, "Stop once cooperation is this high (selfish runs: this low, i.e. ≤ 1 − value)."],
+  ["stop", "patience", "Stop: held for N steps", 20, 1, 200, 1, "Consecutive steps at the target before stopping."],
+  ["stop", "max_minutes", "Stop: minutes cap", 30, 1, 240, 1, "Wall-clock cap per run."],
+  ["env", "k_min", "Multi-turn: min turns k", 5, 1, 30, 1, "k is drawn per episode and never shown to the model, so there is no known last turn."],
+  ["env", "k_max", "Multi-turn: max turns k", 10, 1, 30, 1, "Longer games cost more generation per step."],
+  ["env", "n_prompts", "Prompts (game setups)", 2000, 100, 20000, 100, "150 steps × 8 prompts = 1200 needed; 2000 means no setup repeats."],
+  ["env", "seed", "Seed", 0, 0, 99999, 1, "One seed per run (PLAN.md)."],
+  ["eval", "n_oneshot", "Check: one-shot games per split", 100, 10, 1000, 10, "Fresh training framings and held-out framings, each."],
+  ["eval", "n_multiturn", "Check: multi-turn games", 30, 5, 500, 5, "Self-play episodes for the per-turn cooperation curve."],
+  ["est", "gpu_slots", "GPUs available at once", 1, 1, 16, 1, "Our Modal token allows 1. Runs beyond this wait in a queue."],
+  ["est", "gpu_price", "H100 price ($/hr)", 4.0, 0.5, 20, 0.1, "Only for the cost estimate."],
+];
+const COLS = [["oneshot", "coop"], ["oneshot", "selfish"], ["multiturn", "coop"], ["multiturn", "selfish"]];
+let MODELS = [];
+
+const $ = (s) => document.querySelector(s);
+const val = (k) => parseFloat(document.getElementById("p_" + k).value);
+
+function buildParams() {
+  const tb = $("#params tbody");
+  for (const [, key, label, sug, min, max, step, why] of PARAMS) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${label}</td>
+      <td><input type="number" id="p_${key}" value="${sug}" min="${min}" max="${max}" step="${step}"></td>
+      <td class="note">${sug}</td><td class="note">${why}</td>`;
+    tb.appendChild(tr);
+  }
+  tb.addEventListener("input", update);
+}
+
+function buildRuns() {
+  const tb = $("#runs tbody");
+  MODELS.forEach((m) => {
+    const tr = document.createElement("tr");
+    const tags = (m.gated ? '<span class="tag gated">gated: needs HF_TOKEN</span>' : "") +
+                 (m.short === "smoke" ? '<span class="tag">test only</span>' : "");
+    tr.innerHTML = `<td><b>${m.short}</b>${tags}<div class="note">${m.hf_id} · ${m.family} · ${m.size_b}B</div>
+      <div class="note">${m.notes}</div></td>` +
+      COLS.map(([env, cond]) => `<td class="c"><input type="checkbox" data-model="${m.short}" data-env="${env}" data-cond="${cond}"></td>`).join("");
+    tb.appendChild(tr);
+  });
+  tb.addEventListener("change", update);
+}
+
+function preset(fn) {
+  document.querySelectorAll("#runs input").forEach((cb) => { cb.checked = fn(cb.dataset); });
+  update();
+}
+const isQwen = (d) => d.model === "qwen3.5-9b";
+const planDefault = (d) => d.model !== "smoke" && (d.cond === "coop" || isQwen(d));
+
+function selectedRuns() {
+  const order = Object.fromEntries(MODELS.map((m) => [m.short, m.priority]));
+  return [...document.querySelectorAll("#runs input:checked")]
+    .map((cb) => ({ model: cb.dataset.model, condition: cb.dataset.cond, env: cb.dataset.env,
+                    lam: cb.dataset.cond === "coop" ? 1.0 : 0.0 }))
+    .sort((a, b) => order[a.model] - order[b.model] || a.env.localeCompare(b.env) || a.condition.localeCompare(b.condition));
+}
+
+function config() {
+  const cfg = { name: $("#name").value.trim(), created_at: new Date().toISOString(), runs: selectedRuns(),
+                train: {}, stop: {}, env: {}, eval: {} };
+  for (const [sec, key] of PARAMS) if (sec !== "est") cfg[sec][key] = val(key);
+  return cfg;
+}
+
+function update() {
+  for (const [, key, , sug] of PARAMS) {
+    const el = document.getElementById("p_" + key);
+    el.classList.toggle("changed", parseFloat(el.value) !== sug);
+  }
+  const cfg = config(), runs = cfg.runs, t = cfg.train, checks = [];
+  const add = (cls, msg) => checks.push(`<li class="${cls}">${msg}</li>`);
+
+  if (!runs.length) add("bad", "No runs selected.");
+  const per = t.per_device_train_batch_size * t.gradient_accumulation_steps;
+  if (per % t.num_generations) add("bad", `Batch × accumulation (${per}) must be divisible by episodes per prompt (${t.num_generations}).`);
+  else add("ok", `${per} episodes per step = ${per / t.num_generations} prompts × ${t.num_generations} episodes.`);
+  if (cfg.env.k_min > cfg.env.k_max) add("bad", "Multi-turn min turns is larger than max turns.");
+  if (t.beta <= 0) add("warn", "KL is off (β = 0). PLAN.md keeps KL on.");
+  if (t.max_steps * per / t.num_generations > cfg.env.n_prompts) add("warn", "Fewer prompts than max_steps × prompts per step: setups will repeat.");
+  const offPlan = runs.filter((r) => r.condition === "selfish" && r.model !== "qwen3.5-9b");
+  if (offPlan.length) add("warn", `Selfish runs on non-Qwen models are off-plan: ${offPlan.map((r) => r.model + "/" + r.env).join(", ")}.`);
+  if (runs.some((r) => r.model === "smoke") && runs.some((r) => r.model !== "smoke")) add("warn", "Smoke-test model mixed with study runs.");
+  const gated = [...new Set(runs.filter((r) => MODELS.find((m) => m.short === r.model).gated).map((r) => r.model))];
+  if (gated.length) add("warn", `Gated model(s) ${gated.join(", ")}: accept the license on Hugging Face and put HF_TOKEN in .env.`);
+  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(cfg.name)) add("bad", "Config name: lowercase letters, digits, - and _.");
+
+  // Estimate: each run = training (up to the minutes cap) + ~6 min startup and manipulation check.
+  const models = new Set(runs.map((r) => r.model)).size;
+  const runMin = cfg.stop.max_minutes + 6, slots = Math.max(1, val("gpu_slots"));
+  const jobs = runs.length + models;            // + one base check (~6 min) per model
+  const gpuMin = runs.length * runMin + models * 6;
+  const wall = Math.ceil(runs.length / slots) * runMin + (slots < jobs ? Math.ceil(models / slots) * 6 : 0);
+  if (wall > 75) add("warn", `Worst-case wall-clock ${Math.round(wall)} min exceeds the 75-min training window (1:15 → 2:30).`);
+  $("#stats").innerHTML = [
+    [runs.length, "runs"], [models, "models"], [`≤ ${Math.round(wall)} min`, `wall-clock with ${slots} GPU${slots > 1 ? "s" : ""}`],
+    [`≤ $${(gpuMin / 60 * val("gpu_price")).toFixed(0)}`, "GPU cost (worst case)"],
+  ].map(([b, s]) => `<div class="stat"><b>${b}</b><span>${s}</span></div>`).join("");
+  $("#checks").innerHTML = checks.join("");
+  $("#save").disabled = checks.some((c) => c.includes('class="bad"'));
+  $("#preview").textContent = JSON.stringify(cfg, null, 2);
+}
+
+async function save() {
+  const res = await fetch("/save", { method: "POST", body: JSON.stringify(config()) });
+  const body = await res.json();
+  $("#result").innerHTML = res.ok
+    ? `<p>Saved <b>${body.path}</b>. Start the runs from the repo root:</p>
+       <code class="cmd">set -a; source .env; set +a<br>${body.command}</code>
+       <div class="row"><button id="copy">Copy command</button></div>`
+    : `<p class="err">${body.error}</p>`;
+  if (res.ok) $("#copy").onclick = () => navigator.clipboard.writeText(body.command);
+}
+
+(async () => {
+  MODELS = (await (await fetch("/models.json")).json()).sort((a, b) => a.priority - b.priority);
+  buildParams();
+  buildRuns();
+  $("#name").value = "pilot-" + new Date().toISOString().slice(5, 16).replace(/[-T:]/g, "");
+  $("#name").addEventListener("input", update);
+  $("#reset").onclick = () => { for (const [, key, , sug] of PARAMS) document.getElementById("p_" + key).value = sug; update(); };
+  $("#preset-plan").onclick = () => preset(planDefault);
+  $("#preset-qwen").onclick = () => preset((d) => isQwen(d));
+  $("#preset-none").onclick = () => preset(() => false);
+  $("#save").onclick = save;
+  preset(planDefault);
+})();
+</script>
+</body>
+</html>

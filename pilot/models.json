@@ -1,0 +1,65 @@
+[
+  {
+    "short": "qwen3.5-9b",
+    "hf_id": "Qwen/Qwen3.5-9B",
+    "openrouter_id": "qwen/qwen3.5-9b",
+    "family": "Alibaba",
+    "size_b": 9,
+    "priority": 1,
+    "gated": false,
+    "chat_template_kwargs": {"enable_thinking": false},
+    "notes": "Vision-language checkpoint with hybrid linear attention; we use text only. Thinking is on by default: disabled via chat_template_kwargs."
+  },
+  {
+    "short": "olmo3-7b",
+    "hf_id": "allenai/Olmo-3-7B-Instruct",
+    "family": "Ai2",
+    "size_b": 7,
+    "priority": 2,
+    "gated": false,
+    "chat_template_kwargs": {},
+    "notes": "Text-only. Training data, code and checkpoints are public."
+  },
+  {
+    "short": "ministral3-8b",
+    "hf_id": "mistralai/Ministral-3-8B-Instruct-2512-BF16",
+    "openrouter_id": "mistralai/ministral-8b-2512",
+    "family": "Mistral",
+    "size_b": 8,
+    "priority": 3,
+    "gated": false,
+    "chat_template_kwargs": {},
+    "notes": "BF16 variant (the default repo is FP8, bad for LoRA). Includes a 0.4B vision encoder; we use text only. Drop it if it fights TRL or vLLM."
+  },
+  {
+    "short": "llama3.1-8b",
+    "hf_id": "meta-llama/Llama-3.1-8B-Instruct",
+    "openrouter_id": "meta-llama/llama-3.1-8b-instruct",
+    "family": "Meta",
+    "size_b": 8,
+    "priority": 4,
+    "gated": true,
+    "chat_template_kwargs": {},
+    "notes": "Gated: accept the license on Hugging Face and add HF_TOKEN to .env. Older (2024) baseline."
+  },
+  {
+    "short": "granite3.3-8b",
+    "hf_id": "ibm-granite/granite-3.3-8b-instruct",
+    "family": "IBM",
+    "size_b": 8,
+    "priority": 5,
+    "gated": false,
+    "chat_template_kwargs": {},
+    "notes": "Text-only, standard transformer."
+  },
+  {
+    "short": "smoke",
+    "hf_id": "Qwen/Qwen3.5-0.8B",
+    "family": "Alibaba",
+    "size_b": 0.8,
+    "priority": 99,
+    "gated": false,
+    "chat_template_kwargs": {"enable_thinking": false},
+    "notes": "Not part of the study. Tiny Qwen3.5 for cheap end-to-end tests; exercises the hardest path (vision-language checkpoint, thinking flag)."
+  }
+]

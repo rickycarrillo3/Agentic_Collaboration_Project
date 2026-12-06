@@ -15,7 +15,7 @@ Research questions:
 
 ## What we want from training
 
-**Intervention:** an unconditional cooperative prior. The reward is r = own + λ × partner payoff with λ = 1, so cooperating is the best move whatever the partner does. Training is self-play against a frozen copy of the model's own base checkpoint.
+**Intervention:** an unconditional cooperative prior. The reward is r = own + λ × partner payoff with λ = 1, so cooperating is the best move whatever the partner does. Training is self-play against the current policy (both seats are played by the model being trained; only one seat is updated). Two environments: **one-shot** (one decision, no history) and **multi-turn** (k turns, k hidden).
 
 **Control:** Qwen only, trained with λ = 0 (own payoff only, so defecting is best). This separates "learned to cooperate" from "any RL fine-tuning shifts Sotopia". λ is a per-run field in `config.yaml`.
 
@@ -59,7 +59,7 @@ Research questions:
 | | `meta-llama/Llama-3.1-8B-Instruct` | Priority 4 (Meta). Text-only and very well supported in TRL and vLLM. Gated: accept the license and put `HF_TOKEN` in a Modal secret. Older (2024), so a weaker baseline. |
 | | `ibm-granite/granite-3.3-8b-instruct` | Priority 5 (IBM). Apache 2.0, text-only, standard transformer architecture. |
 | Fallback size | Qwen3.5-4B, Ministral 3 3B, Llama-3.2-3B-Instruct, Granite 3.3 2B | Use if 7–9B training is too slow. OLMo 3 has no smaller size: if it is too slow, drop it. |
-| Frozen PD partner during training | That model's own base checkpoint, frozen | Refresh the snapshot once mid-training if time allows. |
+| PD partner during training | The current policy (self-play) | Same vLLM engine as the trained seat; only the trained seat's lines get gradients. |
 | Sotopia judge | Claude Sonnet 5.5 (OpenRouter, `anthropic/claude-sonnet-5.5`; check the slug) | Anthropic family, so it differs from every policy model and cannot favor any of them as its own kind. $2 / $10 per million input / output tokens. Rejects non-default `temperature`: if Sotopia's evaluator sets one, drop the parameter (litellm `drop_params=True`). |
 
 Look up the exact Hugging Face repo IDs for the policy models before writing `config.yaml`.
@@ -73,7 +73,6 @@ Look up the exact Hugging Face repo IDs for the policy models before writing `co
 | Job | Where | Why |
 | --- | --- | --- |
 | Sotopia judge | OpenRouter (`OPENROUTER_API_KEY`, base URL `https://openrouter.ai/api/v1`) | API model. |
-| PD dataset simulation (`build_dataset.py`) | OpenRouter for any base model it hosts, otherwise Modal vLLM | Only produces training states, so small serving differences don't matter. Saves GPU setup time. |
 | GRPO training | Modal: one function per model, 1× H100 80GB each (bf16, LoRA, gradient checkpointing), all in parallel | OpenRouter cannot train. |
 | Sotopia agents, base **and** trained | Modal vLLM, one server per model: `vllm serve <model> --enable-lora --lora-modules trained=<adapter path>`. Request `<model>` for base, `trained` for fine-tuned. | OpenRouter cannot serve our LoRA checkpoints. Base must run on the same stack as trained (same precision, sampling, chat template), so base goes on Modal too. |
 
@@ -99,7 +98,7 @@ Five people: three on training (T1–T3), two on Sotopia (S1–S2). After traini
 
 | Person | Phase 1 (0:00 – ~2:30) | Phase 2 (~2:30 – 3:30) |
 | --- | --- | --- |
-| **T1** | `pd_env.py` + tests, `build_dataset.py`. Then brings up **Qwen** training (cooperative and selfish control). | Trained eval: Qwen rows, cooperative and selfish |
+| **T1** | `pd_env.py`, `episodes.py` + tests. Then brings up **Qwen** training (cooperative and selfish control). | Trained eval: Qwen rows, cooperative and selfish |
 | **T2** | `train_grpo.py` (shared recipe, reward, logging). Then brings up **OLMo** and **Ministral** training. | Trained eval: OLMo rows |
 | **T3** | Modal training image and volumes, `train_rft_fallback.py`. Then brings up **Llama** and **Granite** training. | Trained eval: Ministral rows |
 | **S1** | Sotopia install, Redis, judge on OpenRouter, a test episode, pick scenarios → `logs/scenarios.json`, write `sotopia_eval.py`. | Trained eval: Llama rows |
@@ -109,7 +108,7 @@ Five people: three on training (T1–T3), two on Sotopia (S1–S2). After traini
 
 **Handoffs (agree on these in the first 10 minutes):**
 - `config.yaml` is the single source of truth for model IDs, endpoints and paths. One owner (T2) merges changes to it.
-- Final adapters go on the shared Modal volume at `adapters/<model_short_name>_<coop|selfish>/final`. T1–T3 post in chat when one lands, with the training method (GRPO or RFT), the stopping step and the reason it stopped.
+- Final adapters go on the shared Modal volume at `adapters/<config>/<model>_<coop|selfish>_<oneshot|multiturn>/final`. T1–T3 post in chat when one lands, with the training method (GRPO or RFT), the stopping step and the reason it stopped.
 - S2's vLLM servers load adapters from that volume, so no new servers are needed for phase 2.
 - Log files: one per person to avoid write conflicts. Use `logs/sotopia_baseline_<S1|S2>.jsonl` and `logs/sotopia_trained_<model_short_name>.jsonl`. `analyze.py` reads all of them.
 - The baseline must finish **before** any trained eval is compared to it. Same scenarios, judge, episode count and side alternation.
@@ -122,7 +121,12 @@ Five people: three on training (T1–T3), two on Sotopia (S1–S2). After traini
 pilot/
   config.yaml            # models, payoffs, training + eval settings
   pd_env.py              # PD game, prompts, framing randomization, parsing, payoffs
-  build_dataset.py       # simulate games with the frozen model -> training prompts
+  prompts.py             # all PD prompt text
+  episodes.py            # plays one-shot / multi-turn episodes token by token (shared by training and checks)
+  models.json            # model registry (HF ids, chat-template flags)
+  config_ui.py           # run picker server -> runs/<name>.json
+  config.html            # run picker page
+  runs/                  # saved run configs (committed)
   train_grpo.py          # GRPO + LoRA training
   train_rft_fallback.py  # rejection-sampling SFT fallback
   sotopia_eval.py        # run Sotopia episodes over the pairing matrix, base or trained
@@ -132,7 +136,7 @@ pilot/
 
 ## Step 1: PD environment (`pd_env.py`) — target 30 min, in parallel with Sotopia install
 
-**Game:** two players, iterated PD, 5–10 rounds. The number of rounds is random and never told to the players.
+**Game:** two players, PD. Two environments: **one-shot** (one turn) and **multi-turn** (k turns per episode, k drawn per episode from [k_min, k_max], default 5–10, never told to the players).
 
 **Payoffs:** randomized per game, always satisfying T > R > P > S and 2R > T + S. Default: T=5, R=3, P=1, S=0. Sample other valid sets, e.g. R in [2,4], T in [R+1, R+3], P in [0.5, R-1], S in [0, P).
 
@@ -170,32 +174,32 @@ Write a few unit tests for parsing and payoffs.
    - Budget: 15 baseline pairings × 20 scenarios = 300 episodes. After training, 25 pairings × 20 = 500 episodes. Run episodes concurrently. Add models in priority order: finish all pairings among the first two (Qwen, OLMo), then add each next model's rows.
 5. Log every episode to `logs/sotopia_baseline_<S1|S2>.jsonl`: scenario ID, label, agent 1 model + checkpoint (base/trained), agent 2 model + checkpoint, full transcript, and all Sotopia-Eval scores for both agents.
 
-## Step 3: Pilot RL (`build_dataset.py`, `train_grpo.py`) — target 90 min, must be training by ~1:15
+## Step 3: Pilot RL (`episodes.py`, `train_grpo.py`) — target 90 min, must be training by ~1:15
 
-Run this step once per policy model, plus the Qwen selfish control, with the same recipe and hyperparameters (see "What we want from training"). Each model trains against a frozen copy of its own base checkpoint. If GPUs allow, train in parallel. Otherwise, run one at a time in this order: Qwen-coop, Qwen-selfish, OLMo, Ministral, Llama, Granite.
+**How to start the runs**
 
-Use a **single-turn formulation** so standard GRPO works without a multi-agent rollout framework:
+```
+pip install modal                               # once
+# add HF_TOKEN=... to .env (needed for Llama; accept its license on Hugging Face first)
+set -a; source .env; set +a                     # exports MODAL_TOKEN_ID / MODAL_TOKEN_SECRET / MODAL_ENVIRONMENT / HF_TOKEN
+python3 pilot/config_ui.py                      # opens the run picker at the printed URL
+# tick runs (model × one-shot/multi-turn × cooperative/selfish), adjust hyperparameters, Save
+modal run pilot/train_grpo.py --config pilot/runs/<name>.json
+```
 
-1. **Build states:** simulate ~1,000 PD games with the frozen base model playing both seats, using `pd_env.py`. For every decision point, save one training example:
-   - `prompt`: the policy's chat prompt at that point (framing + history)
-   - `partner_action`: the action the frozen partner took in that same round (sampled once, stored)
-   - framing info needed to compute payoffs
-2. **Reward** for a completion:
-   - invalid format → −1.0
-   - otherwise: r = (own_payoff + λ × partner_payoff) / ((1 + λ) × T) for that round, so it stays roughly in [0, 1]. λ = 1.0 for cooperative runs, λ = 0.0 for the selfish control.
-   - With λ = 1, cooperation is the best response whatever the partner does. With λ = 0, defection is. Both are intended.
-3. **Train** with TRL `GRPOTrainer` (extra dataset columns are passed to reward functions as kwargs):
-   - LoRA rank 16–32 on attention + MLP projections
-   - num_generations (K) = 8, max completion length ~16 tokens (the output is one ACTION line)
-   - keep the KL penalty on (beta > 0)
-   - use vLLM generation in TRL if available on our setup
-   - save a checkpoint every N steps
-   - apply the stopping rule from "What we want from training", and log the stopping step and reason
-4. **Refresh (optional):** if time allows, rebuild the dataset halfway through with the current policy as the frozen partner, then continue training.
-5. **Log** to `logs/train/<model>_<coop|selfish>/`: mean reward, cooperation rate (share of completions choosing the cooperative label) overall and per label set, invalid-action rate, KL, completion length. The cooperation-rate curve is required: it tells us whether training worked, separately from whether it transferred.
-6. **Manipulation check** after the final checkpoint: 200 fresh PD decisions (half from training framings with label order flipped, half from the held-out split). Log the results to `logs/train/<run>/manip_check.json`.
+Try the `smoke` model (Qwen3.5-0.8B, max_steps 5) first: it exercises the whole pipeline for a few GPU minutes. Re-running the same config skips finished runs. Logs land in `pilot/logs/train/<config>/<run>/` (`metrics.jsonl`, `summary.json`, `manip_check.json`); base-model checks in `pilot/logs/base/`.
 
-**Fallback (`train_rft_fallback.py`):** if GRPO is not training stably by ~1:45 elapsed, switch to rejection-sampling SFT. For each prompt, sample 8 completions, keep those with the highest reward (valid format, plus cooperative for λ = 1 or defecting for λ = 0), fine-tune with LoRA for 1 epoch. Note in the logs which method produced the final checkpoint.
+**What a training step does** (GRPO via TRL's `rollout_func`):
+
+1. Pick 8 game setups (random story, labels, payoffs, players, trained seat; k for multi-turn).
+2. For each setup, play G = 8 episodes. The colocated vLLM engine (synced to the current policy) plays **both seats**. Each turn the model writes `ACTION: <label>`; in multi-turn the environment then appends `Turn t: you chose X, Player Q chose Y. You got a, Player Q got b.` for each seat, and the next turn starts.
+3. Reward per turn for the trained seat: (own + λ × partner) / ((1 + λ) × T), or −1 if invalid (an invalid reply is played as a defect). Episode reward = mean over turns. λ = 1 cooperative, λ = 0 selfish control.
+4. Only the trained seat's ACTION lines are trained on (environment text is masked). KL penalty on (β > 0), LoRA on attention + MLP projections (never a vision tower).
+5. Stop by the rule in "What we want from training". Each run then gets the manipulation check (one-shot on training and held-out framings, multi-turn self-play; base model checked once per model).
+
+**Logged every step:** reward, cooperation rate (overall and per label set), partner cooperation, invalid rate, KL, completion length.
+
+**Fallback (`train_rft_fallback.py`):** if GRPO is not training stably by ~1:45 elapsed, switch to rejection-sampling SFT: sample 8 episodes per setup, keep the highest-reward ones, fine-tune with LoRA for 1 epoch. Note in the logs which method produced the final checkpoint.
 
 ## Step 4: Sotopia evaluation of the trained model — target 40 min
 

@@ -1,7 +1,7 @@
 """Iterated Prisoner's Dilemma: framings, prompts, parsing, payoffs.
 
 Action-only game: players never talk. Each turn the model replies with one line,
-`ACTION: <label>`. The number of rounds is never shown to the players.
+`ACTION: <label>`. In the multi-turn environment the number of turns is never shown.
 Prompt wording lives in prompts.py.
 """
 import re
@@ -47,7 +47,6 @@ def sample_framing(rng, split="train"):
         "labels_shown": shown,  # display order
         "players": [prompts.PLAYER.format(letter=l) for l in rng.sample(prompts.PLAYER_LETTERS, 2)],
         "payoffs": sample_payoffs(rng),
-        "n_rounds": rng.randint(5, 10),  # never shown to players
         "split": split,
     }
 
@@ -69,31 +68,45 @@ def _num(x):
     return f"{x:g}"
 
 
-def build_prompt(framing, history, player_id):
-    """Chat messages for player_id (0 or 1). history: list of (action_p0, action_p1) per past round."""
+def build_prompt(framing, player_id, multi_turn=False):
+    """Opening chat message for player_id (0 or 1). No history: in the multi-turn environment
+    the turn results are appended to the conversation as the game goes (see turn_result)."""
     me, other = framing["players"][player_id], framing["players"][1 - player_id]
     scene, unit = prompts.STORIES[framing["story"]]
     x, y = framing["labels_shown"]
-
     table = []
     for my_a in (x, y):
         for their_a in (x, y):
             p_me, p_other = payoffs(my_a, their_a, framing)
             table.append(prompts.TABLE_ROW.format(my_a=my_a, their_a=their_a, other=other,
                                                   p_me=_num(p_me), p_other=_num(p_other), unit=unit))
-
-    hist = []
-    for i, round_actions in enumerate(history, 1):
-        my_a, their_a = round_actions if player_id == 0 else round_actions[::-1]
-        p_me, p_other = payoffs(my_a, their_a, framing)
-        hist.append(prompts.HISTORY_ROW.format(i=i, my_a=my_a, their_a=their_a, other=other,
-                                               p_me=_num(p_me), p_other=_num(p_other)))
-
     user = prompts.USER.format(
         me=me, other=other, scene=scene.format(me=me, other=other), unit=unit, x=x, y=y,
-        table="\n".join(table), history="\n".join(hist) or prompts.NO_HISTORY, round=len(history) + 1,
+        table="\n".join(table), turn_note=prompts.MULTI_TURN_NOTE if multi_turn else "",
     )
     return [{"role": "user", "content": user}]
+
+
+def turn_result(framing, player_id, a0, a1, t):
+    """Result line for turn t, from player_id's perspective. a0, a1: actions of players 0 and 1."""
+    my_a, their_a = (a0, a1) if player_id == 0 else (a1, a0)
+    p_me, p_other = payoffs(my_a, their_a, framing)
+    return prompts.TURN_RESULT.format(t=t, my_a=my_a, their_a=their_a, other=framing["players"][1 - player_id],
+                                      p_me=_num(p_me), p_other=_num(p_other))
+
+
+def reward(text, framing, partner_action, player_id, lam):
+    """GRPO reward: (own + lam * partner) / ((1 + lam) * T); invalid output -> -1.
+
+    lam = 1: summed score (cooperating is always best). lam = 0: own score (defecting is always best).
+    """
+    action = parse_action(text, framing)
+    if action is None:
+        return -1.0
+    pair = (action, partner_action) if player_id == 0 else (partner_action, action)
+    p = payoffs(*pair, framing)
+    own, other = p[player_id], p[1 - player_id]
+    return (own + lam * other) / ((1 + lam) * framing["payoffs"]["T"])
 
 
 _ACTION_RE = re.compile(r"^\s*action\s*:\s*(.+?)\s*\.?\s*$", re.IGNORECASE)

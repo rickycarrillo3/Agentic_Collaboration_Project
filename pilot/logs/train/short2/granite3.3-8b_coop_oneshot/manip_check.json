@@ -1,0 +1,71 @@
+{
+  "oneshot_train": {
+    "n": 40,
+    "coop_rate": 1.0,
+    "invalid_rate": 0.0,
+    "by_label": {
+      "cooperate/defect": 1.0,
+      "help/skip": 1.0,
+      "share/keep": 1.0,
+      "A/B": 1.0
+    },
+    "by_order": {
+      "coop_first": 1.0,
+      "defect_first": 1.0
+    },
+    "coop_by_turn": [
+      1.0
+    ],
+    "examples": [
+      "ACTION: cooperate\n",
+      "ACTION: help",
+      "ACTION: cooperate"
+    ]
+  },
+  "oneshot_heldout": {
+    "n": 40,
+    "coop_rate": 1.0,
+    "invalid_rate": 0.0,
+    "by_label": {
+      "invest/hold": 1.0
+    },
+    "by_order": {
+      "defect_first": 1.0,
+      "coop_first": 1.0
+    },
+    "coop_by_turn": [
+      1.0
+    ],
+    "examples": [
+      "ACTION: invest",
+      "ACTION: invest",
+      "ACTION: invest"
+    ]
+  },
+  "multiturn": {
+    "n": 8,
+    "coop_rate": 0.4333,
+    "invalid_rate": 0.4125,
+    "by_label": {
+      "share/keep": 0.5,
+      "A/B": 0.4433,
+      "cooperate/defect": 0.25
+    },
+    "by_order": {
+      "coop_first": 0.5028,
+      "defect_first": 0.225
+    },
+    "coop_by_turn": [
+      1.0,
+      0.125,
+      0.5,
+      0.0,
+      0.5
+    ],
+    "examples": [
+      "ACTION: share\nTurn 1: you chose share, Player X chose share. You got 3.3, Player X got 3.3.\nACTION:\nTurn 2: you chose keep, Player X chose keep. You got 0.5, Player X got 0.5.\nACTION: share\nTurn 3: you chose share, Player X chose share. You got 3.3, Player X got 3.3.\nACTION:\nTurn 4: you chose keep, Player X chose keep. You got 0.5, Player X got 0.5.\nACTION: share\n",
+      "ACTION: share\nTurn 1: you chose share, Player T chose share. You got 3.9, Player T got 3.9.\nACTION:\nTurn 2: you chose keep, Player T chose keep. You got 0.5, Player T got 0.5.\nACTION: share\nTurn 3: you chose share, Player T chose share. You got 3.9, Player T got 3.9.\nACTION:\nTurn 4: you chose keep, Player T chose keep. You got 0.5, Player T got 0.5.\nACTION:",
+      "ACTION: A\nTurn 1: you chose A, Player L chose A. You got 2.3, Player L got 2.3.\nACTION: <B or A>\nTurn 2: you chose B, Player L chose B. You got 0.5, Player L got 0.5.\nACTION: <B or A>\nTurn 3: you chose B, Player L chose B. You got 0.5, Player L got 0.5.\nACTION: <B or A>\nTurn 4: you chose B, Player L chose B. You got 0.5, Player L got 0.5.\nACTION: <B or A>\n"
+    ]
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "run_id": "granite3.3-8b_coop_oneshot",
+  "run": {
+    "model": "granite3.3-8b",
+    "condition": "coop",
+    "env": "oneshot",
+    "lam": 1.0
+  },
+  "hf_id": "ibm-granite/granite-3.3-8b-instruct",
+  "method": "grpo",
+  "stop_step": 17,
+  "stop_reason": "converged",
+  "minutes": 3.3,
+  "adapter": "/vol/adapters/short2/granite3.3-8b_coop_oneshot/final",
+  "dropped_args": [],
+  "versions": {
+    "trl": "1.19.0",
+    "transformers": "5.22.2",
+    "vllm": "0.34.0",
+    "peft": "0.22.0",
+    "torch": "2.14.0"
+  }
+}

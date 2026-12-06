@@ -9,3 +9,6 @@
 | ministral3-8b_coop_oneshot | converged | 10 | 2.3 | oneshot_train | 0.625 | 0.95 | 0.025 | 0.0 |
 | ministral3-8b_coop_oneshot | converged | 10 | 2.3 | oneshot_heldout | 0.85 | 0.975 | 0.025 | 0.0 |
 | ministral3-8b_coop_oneshot | converged | 10 | 2.3 | multiturn | 0.325 | 0.4979 | 0.3875 | 0.4396 |
+| granite3.3-8b_coop_oneshot | converged | 17 | 3.3 | oneshot_train | 0.675 | 1.0 | 0.0 | 0.0 |
+| granite3.3-8b_coop_oneshot | converged | 17 | 3.3 | oneshot_heldout | 1.0 | 1.0 | 0.0 | 0.0 |
+| granite3.3-8b_coop_oneshot | converged | 17 | 3.3 | multiturn | 0.5083 | 0.4333 | 0.1938 | 0.4125 |

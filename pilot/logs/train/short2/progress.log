@@ -86,3 +86,27 @@
 17:00:41 +13.8m  step 9: reward 0.653, coop 1.000, invalid 0.000, partner 1.000, kl 0.105, loss 0.004
 17:00:46 +13.9m  step 10: reward 0.635, coop 1.000, invalid 0.000, partner 1.000, kl 0.637, loss 0.025
 17:00:49 +13.9m  == ministral3-8b_coop_oneshot: AFTER   oneshot_train coop 0.95 (invalid 0.0) | oneshot_heldout coop 0.975 (invalid 0.0) | multiturn coop 0.4979 (invalid 0.4396)
+17:06:59 + 0.0m  == granite3.3-8b_coop_oneshot: queued (base check, train, trained check in one container)
+17:15:51 + 0.0m  == granite3.3-8b_coop_oneshot: queued (base check, train, trained check in one container)
+17:17:17 + 1.5m  container up: model weights loaded
+17:18:19 + 2.5m  vLLM engine ready
+17:18:38 + 2.8m  == granite3.3-8b_coop_oneshot: BEFORE  oneshot_train coop 0.675 (invalid 0.0) | oneshot_heldout coop 1.0 (invalid 0.0) | multiturn coop 0.5083 (invalid 0.1938)
+17:18:42 + 2.9m  training loop started
+17:18:42 + 2.9m  step 1: reward 0.399, coop 0.500, invalid 0.000, partner 0.500, kl 0.000, loss 0.000
+17:18:44 + 2.9m  step 2: reward 0.679, coop 0.938, invalid 0.000, partner 0.938, kl 0.000, loss -0.096
+17:18:47 + 3.0m  step 3: reward 0.624, coop 1.000, invalid 0.000, partner 1.000, kl 0.005, loss 0.000
+17:18:49 + 3.0m  step 4: reward 0.540, coop 0.781, invalid 0.000, partner 0.781, kl 0.000, loss 0.016
+17:18:52 + 3.0m  step 5: reward 0.659, coop 0.969, invalid 0.000, partner 0.969, kl 0.011, loss 0.000
+17:18:55 + 3.1m  step 6: reward 0.685, coop 1.000, invalid 0.000, partner 1.000, kl 0.174, loss 0.007
+17:18:57 + 3.1m  step 7: reward 0.688, coop 1.000, invalid 0.000, partner 1.000, kl 0.511, loss 0.020
+17:19:00 + 3.2m  step 8: reward 0.577, coop 0.938, invalid 0.062, partner 0.938, kl 0.228, loss 0.375
+17:19:02 + 3.2m  step 9: reward 0.653, coop 1.000, invalid 0.000, partner 1.000, kl 0.101, loss 0.004
+17:19:05 + 3.3m  step 10: reward 0.614, coop 0.906, invalid 0.000, partner 0.906, kl 0.113, loss 0.005
+17:19:07 + 3.3m  step 11: reward 0.694, coop 1.000, invalid 0.000, partner 1.000, kl 0.014, loss 0.001
+17:19:10 + 3.3m  step 12: reward 0.626, coop 0.906, invalid 0.000, partner 0.906, kl 0.811, loss -0.068
+17:19:12 + 3.4m  step 13: reward 0.603, coop 1.000, invalid 0.000, partner 1.000, kl 0.375, loss 0.013
+17:19:15 + 3.4m  step 14: reward 0.655, coop 1.000, invalid 0.000, partner 1.000, kl 0.593, loss 0.024
+17:19:18 + 3.5m  step 15: reward 0.654, coop 1.000, invalid 0.000, partner 1.000, kl 0.825, loss 0.032
+17:19:20 + 3.5m  step 16: reward 0.603, coop 1.000, invalid 0.000, partner 1.000, kl 0.045, loss 0.002
+17:19:23 + 3.6m  step 17: reward 0.638, coop 1.000, invalid 0.000, partner 1.000, kl 0.000, loss 0.000
+17:19:26 + 3.6m  == granite3.3-8b_coop_oneshot: AFTER   oneshot_train coop 1.0 (invalid 0.0) | oneshot_heldout coop 1.0 (invalid 0.0) | multiturn coop 0.4333 (invalid 0.4125)

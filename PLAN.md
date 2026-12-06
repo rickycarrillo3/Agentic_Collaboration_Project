@@ -15,7 +15,7 @@ Research questions:
 
 ## What we want from training
 
-**Intervention:** an unconditional cooperative prior. The reward is r = own + λ × partner payoff with λ = 1, so cooperating is the best move whatever the partner does. Training is self-play against the current policy (both seats are played by the model being trained; only one seat is updated). Two environments: **one-shot** (one decision, no history) and **multi-turn** (k turns, k hidden).
+**Intervention:** an unconditional cooperative prior. The reward is r = own + λ × partner payoff with λ = 1, so cooperating is the best move whatever the partner does. Training is self-play against the current policy (both seats are played by the model being trained, and both seats are trained, each weighted by its own score). Two environments: **one-shot** (one decision, no history) and **multi-turn** (k turns, k hidden).
 
 **Control:** Qwen only, trained with λ = 0 (own payoff only, so defecting is best). This separates "learned to cooperate" from "any RL fine-tuning shifts Sotopia". λ is a per-run field in `config.yaml`.
 

@@ -48,10 +48,15 @@
 
   <h2>Runs</h2>
   <div class="row">
+    <button class="primary" id="preset-fast">Results in 30 min</button>
     <button id="preset-plan">Plan default</button>
     <button id="preset-qwen">Qwen only (first numbers)</button>
     <button id="preset-none">Clear</button>
   </div>
+  <p class="note" id="fast-note"><b>Results in 30 min:</b> one run (Qwen3.5-9B, one-shot, cooperative) with a short schedule
+    (the "30-min run" column below). Rough timeline on 1 GPU: image build ~6 min (first launch only) + model download and load ~5 min
+    + training ≤ 8 min + trained check ~4 min + base check ~5 min ≈ 28 min. It doubles as the smoke test: if something breaks,
+    it breaks in the first minutes. Add the selfish control or multi-turn once this one works.</p>
   <table id="runs">
     <thead><tr>
       <th>Model</th>
@@ -64,7 +69,7 @@
   <h2>Hyperparameters</h2>
   <div class="row"><button id="reset">Reset to suggested</button></div>
   <table id="params">
-    <thead><tr><th>Setting</th><th>Value</th><th>Suggested</th><th>Why</th></tr></thead>
+    <thead><tr><th>Setting</th><th>Value</th><th>Suggested</th><th>30-min run</th><th>Why</th></tr></thead>
     <tbody></tbody>
   </table>
 
@@ -107,6 +112,8 @@ const PARAMS = [
   ["est", "gpu_slots", "GPUs available at once", 1, 1, 16, 1, "Our Modal token allows 1. Runs beyond this wait in a queue."],
   ["est", "gpu_price", "H100 price ($/hr)", 4.0, 0.5, 20, 0.1, "Only for the cost estimate."],
 ];
+// "Results in 30 min" preset: overrides of the suggested values (others stay as suggested).
+const FAST = { max_steps: 60, save_steps: 20, patience: 10, max_minutes: 8, n_prompts: 600, n_oneshot: 50, n_multiturn: 10 };
 const COLS = [["oneshot", "coop"], ["oneshot", "selfish"], ["multiturn", "coop"], ["multiturn", "selfish"]];
 let MODELS = [];
 
@@ -119,7 +126,8 @@ function buildParams() {
     const tr = document.createElement("tr");
     tr.innerHTML = `<td>${label}</td>
       <td><input type="number" id="p_${key}" value="${sug}" min="${min}" max="${max}" step="${step}"></td>
-      <td class="note">${sug}</td><td class="note">${why}</td>`;
+      <td class="note">${sug}</td><td class="note">${key in FAST ? "<b>" + FAST[key] + "</b>" : "same"}</td>
+      <td class="note">${why}</td>`;
     tb.appendChild(tr);
   }
   tb.addEventListener("input", update);
@@ -154,6 +162,12 @@ function selectedRuns() {
     .sort((a, b) => order[a.model] - order[b.model] || a.env.localeCompare(b.env) || a.condition.localeCompare(b.condition));
 }
 
+function fastPreset() {
+  for (const [, key, , sug] of PARAMS) document.getElementById("p_" + key).value = key in FAST ? FAST[key] : sug;
+  $("#name").value = "fast-" + new Date().toISOString().slice(5, 16).replace(/[-T:]/g, "");
+  preset((d) => isQwen(d) && d.env === "oneshot" && d.cond === "coop");
+}
+
 function config() {
   const cfg = { name: $("#name").value.trim(), created_at: new Date().toISOString(), runs: selectedRuns(),
                 train: {}, stop: {}, env: {}, eval: {} };
@@ -183,6 +197,8 @@ function update() {
   if (gated.length) add("warn", `Gated model(s) ${gated.join(", ")}: accept the license on Hugging Face and put HF_TOKEN in .env.`);
   if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(cfg.name)) add("bad", "Config name: lowercase letters, digits, - and _.");
 
+  const fastLike = Object.entries(FAST).every(([k, v]) => val(k) === v);
+  if (fastLike && runs.length === 1) add("ok", "Fits the 30-minute target (one run, short schedule).");
   // Estimate: each run = training (up to the minutes cap) + ~6 min startup and manipulation check.
   const models = new Set(runs.map((r) => r.model)).size;
   const runMin = cfg.stop.max_minutes + 6, slots = Math.max(1, val("gpu_slots"));
@@ -217,6 +233,7 @@ async function save() {
   $("#name").value = "pilot-" + new Date().toISOString().slice(5, 16).replace(/[-T:]/g, "");
   $("#name").addEventListener("input", update);
   $("#reset").onclick = () => { for (const [, key, , sug] of PARAMS) document.getElementById("p_" + key).value = sug; update(); };
+  $("#preset-fast").onclick = fastPreset;
   $("#preset-plan").onclick = () => preset(planDefault);
   $("#preset-qwen").onclick = () => preset((d) => isQwen(d));
   $("#preset-none").onclick = () => preset(() => false);

@@ -27,7 +27,7 @@ Re-running the same command skips finished runs. Logs go to `pilot/logs/train/<c
 
 ## Next steps, in order
 
-1. **Smoke run (do this first).** In the picker, tick only the `smoke` model (Qwen3.5-0.8B) for one-shot and multi-turn, set max steps to 5, then Save and run. Nothing has run on a GPU yet. This catches mismatches with the TRL 1.19 / vLLM 0.34 API (the experimental `rollout_func`, `GRPOConfig` fields, vision-language model loading) for a few GPU minutes.
+1. **First result in 30 minutes (do this first).** In the picker, click **Results in 30 min**, then Save and run. It selects one run (Qwen3.5-9B, one-shot, cooperative) with a short schedule: max 60 steps, an 8-min training cap, stop after 10 steps at 95% cooperation, 600 prompts, smaller checks. Rough timeline on 1 GPU: image build ~6 min (first launch only) + model load ~5 min + training ≤ 8 min + trained check ~4 min + base check ~5 min ≈ 28 min. Nothing has run on a GPU yet, so this doubles as the smoke test: mismatches with the TRL 1.19 / vLLM 0.34 API (the experimental `rollout_func`, `GRPOConfig` fields, vision-language model loading) show up in the first minutes. If Qwen3.5-9B fails on loading, fall back to the `smoke` model (Qwen3.5-0.8B) to debug cheaply.
 2. **Fix whatever the smoke run breaks.** Check `pilot/logs/train/<config>/*/error.txt` and `summary.json` (`dropped_args` lists any config keys TRL ignored).
 3. **Fix the OpenRouter key name.** `.env` has `OPENROUTER_KEY`, but the Sotopia judge (litellm) expects `OPENROUTER_API_KEY`.
 4. **Add `HF_TOKEN` to `.env`** if Llama stays in. Accept its license on Hugging Face first.

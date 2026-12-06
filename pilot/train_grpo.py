@@ -8,7 +8,8 @@ Usage (from the repo root):
 Self-play against the current policy: each step, the colocated vLLM engine (synced to the policy)
 plays both seats and both seats are trained, each by its own score. The environment writes `ACTION:`;
 only the model's labels get gradients (env_mask). See episodes.py.
-All runs are launched at once, one H100 each; Modal queues them if the GPU limit is lower.
+All runs are launched at once, one H100 each; Modal queues them if the GPU limit is lower. Each run does
+its base check, training and trained check in one container (one model load).
 Logs are copied to pilot/logs/; finished runs are skipped, so re-running the same config resumes.
 """
 import json
@@ -87,6 +88,41 @@ def vllm_gen(llm, temperature, lora=None):
         return res
 
     return gen
+
+
+def self_play_check(gen, tok, model, cfg):
+    """Manipulation check: self-play (both seats = the same model) on fresh framings: one-shot on training
+    framings and held-out framings, plus multi-turn episodes."""
+    from episodes import play
+
+    e, ev = cfg["env"], cfg["eval"]
+    render, encode, decode = tokenizer_fns(tok, model["chat_template_kwargs"])
+    sets = {
+        "oneshot_train": episode_specs(ev["n_oneshot"], "oneshot", e, e["seed"] + 1),
+        "oneshot_heldout": episode_specs(ev["n_oneshot"], "oneshot", e, e["seed"] + 2, split="heldout"),
+        "multiturn": episode_specs(ev["n_multiturn"], "multiturn", e, e["seed"] + 3),
+    }
+
+    def rate(xs):
+        return round(sum(xs) / len(xs), 4) if xs else None
+
+    out = {}
+    for name, specs in sets.items():
+        eps = play(specs, gen, render, encode, decode, tok.eos_token_id, 1.0)
+        by_label, by_order = {}, {}
+        for ep in eps:
+            by_label.setdefault(ep["label_set"], []).append(ep["coop_rate"])
+            by_order.setdefault("coop_first" if ep["coop_first"] else "defect_first", []).append(ep["coop_rate"])
+        turns = max(ep["k"] for ep in eps)
+        out[name] = {
+            "n": len(eps), "coop_rate": rate([ep["coop_rate"] for ep in eps]),
+            "invalid_rate": rate([ep["invalid_rate"] for ep in eps]),
+            "by_label": {k: rate(v) for k, v in by_label.items()},
+            "by_order": {k: rate(v) for k, v in by_order.items()},
+            "coop_by_turn": [rate([ep["coop_by_turn"][t] for ep in eps if ep["k"] > t]) for t in range(turns)],
+            "examples": [decode(ep["completion_ids"]) for ep in eps[:3]],
+        }
+    return out
 
 
 @app.function(timeout=2 * 3600, **GPU)
@@ -190,6 +226,7 @@ def train(run: dict, model: dict, cfg: dict) -> dict:
         use_vllm=True,
         vllm_mode="colocate",
         vllm_gpu_memory_utilization=hp["vllm_gpu_memory_utilization"],
+        vllm_max_model_length=4096,  # default is the model's full context (262k for Qwen3.5): no room for the KV cache
         vllm_importance_sampling_correction=False,  # turn-result tokens have no sampling logprobs
         reward_weights=[1.0, 0.0, 0.0, 0.0],
         chat_template_kwargs=model["chat_template_kwargs"],
@@ -212,8 +249,15 @@ def train(run: dict, model: dict, cfg: dict) -> dict:
         rollout_func=rollout_func,
         callbacks=[cb],
     )
+    # Base and trained checks run here on the colocated vLLM engine: one model load per run.
+    tok = getattr(trainer.processing_class, "tokenizer", trainer.processing_class)
+    llm = trainer.vllm_generation.llm
+    base = self_play_check(vllm_gen(llm, hp["temperature"]), tok, model, cfg)
+    print(f"== {rid}: base check done", flush=True)
     trainer.train()
     trainer.save_model(str(adapter_dir))
+    trainer.vllm_generation.sync_weights()  # push the final policy into vLLM
+    trained = self_play_check(vllm_gen(llm, hp["temperature"]), tok, model, cfg)
     cb.f.close()
     summary = {
         "run_id": rid, "run": run, "hf_id": model["hf_id"], "method": "grpo",
@@ -224,7 +268,8 @@ def train(run: dict, model: dict, cfg: dict) -> dict:
     }
     (logs / "summary.json").write_text(json.dumps(summary, indent=2))
     vol.commit()
-    return {"summary.json": json.dumps(summary, indent=2), "metrics.jsonl": (logs / "metrics.jsonl").read_text()}
+    return {"summary.json": json.dumps(summary, indent=2), "metrics.jsonl": (logs / "metrics.jsonl").read_text(),
+            "manip_check.json": json.dumps(trained, indent=2), "base_check.json": json.dumps(base, indent=2)}
 
 
 @app.function(timeout=3600, **GPU)
@@ -234,40 +279,10 @@ def manip_check(model: dict, cfg: dict, adapter: str | None) -> dict:
     from vllm import LLM
     from vllm.lora.request import LoRARequest
 
-    from episodes import play
-
-    e, ev = cfg["env"], cfg["eval"]
     llm = LLM(model=model["hf_id"], max_model_len=4096, gpu_memory_utilization=0.85,
               enable_lora=adapter is not None, max_lora_rank=max(16, cfg["train"]["lora_r"]))
-    tok = llm.get_tokenizer()
-    render, encode, decode = tokenizer_fns(tok, model["chat_template_kwargs"])
     gen = vllm_gen(llm, cfg["train"]["temperature"], LoRARequest("trained", 1, adapter) if adapter else None)
-    sets = {
-        "oneshot_train": episode_specs(ev["n_oneshot"], "oneshot", e, e["seed"] + 1),
-        "oneshot_heldout": episode_specs(ev["n_oneshot"], "oneshot", e, e["seed"] + 2, split="heldout"),
-        "multiturn": episode_specs(ev["n_multiturn"], "multiturn", e, e["seed"] + 3),
-    }
-
-    def rate(xs):
-        return round(sum(xs) / len(xs), 4) if xs else None
-
-    out = {}
-    for name, specs in sets.items():
-        eps = play(specs, gen, render, encode, decode, tok.eos_token_id, 1.0)
-        by_label, by_order = {}, {}
-        for ep in eps:
-            by_label.setdefault(ep["label_set"], []).append(ep["coop_rate"])
-            by_order.setdefault("coop_first" if ep["coop_first"] else "defect_first", []).append(ep["coop_rate"])
-        turns = max(ep["k"] for ep in eps)
-        out[name] = {
-            "n": len(eps), "coop_rate": rate([ep["coop_rate"] for ep in eps]),
-            "invalid_rate": rate([ep["invalid_rate"] for ep in eps]),
-            "by_label": {k: rate(v) for k, v in by_label.items()},
-            "by_order": {k: rate(v) for k, v in by_order.items()},
-            "coop_by_turn": [rate([ep["coop_by_turn"][t] for ep in eps if ep["k"] > t]) for t in range(turns)],
-            "examples": [decode(ep["completion_ids"]) for ep in eps[:3]],
-        }
-    return out
+    return self_play_check(gen, llm.get_tokenizer(), model, cfg)
 
 
 @app.local_entrypoint()
@@ -282,33 +297,19 @@ def main(config: str):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content if isinstance(content, str) else json.dumps(content, indent=2))
 
-    def base_file(short):
-        e = cfg["env"]
-        return out / "base" / f"{short}_s{e['seed']}_k{e['k_min']}-{e['k_max']}" / "manip_check.json"
-
-    def base_check(short):
-        try:
-            save(base_file(short), manip_check.remote(models[short], cfg, None))
-            print(f"== base {short}: manipulation check done")
-        except Exception:
-            save(base_file(short).with_name("error.txt"), traceback.format_exc())
-            print(f"!! base {short} check failed; continuing")
-
     def pipeline(run):
         rd = out / "train" / cfg["name"] / run_id(run)
         try:
-            print(f"== {run_id(run)}: train")
+            print(f"== {run_id(run)}: queued (base check, train, trained check in one container)", flush=True)
             for name, content in train.remote(run, models[run["model"]], cfg).items():
                 save(rd / name, content)
-            s = json.loads((rd / "summary.json").read_text())
-            print(f"== {run_id(run)}: manipulation check ({s['stop_reason']} at step {s['stop_step']})")
-            res = manip_check.remote(models[run["model"]], cfg, s["adapter"])
-            save(rd / "manip_check.json", res)
-            print(f"   {run_id(run)} done: one-shot coop {res['oneshot_train']['coop_rate']}, "
-                  f"held-out {res['oneshot_heldout']['coop_rate']}, multi-turn {res['multiturn']['coop_rate']}")
+            s, res = (json.loads((rd / f).read_text()) for f in ("summary.json", "manip_check.json"))
+            base = json.loads((rd / "base_check.json").read_text())
+            print(f"   {run_id(run)} done ({s['stop_reason']} at step {s['stop_step']}, {s['minutes']} min). Coop base -> trained: "
+                  + ", ".join(f"{k} {base[k]['coop_rate']} -> {res[k]['coop_rate']}" for k in res), flush=True)
         except Exception:
             save(rd / "error.txt", traceback.format_exc())
-            print(f"!! {run_id(run)} failed, see {rd / 'error.txt'}; continuing")
+            print(f"!! {run_id(run)} failed, see {rd / 'error.txt'}; continuing", flush=True)
 
     pending = []
     for run in cfg["runs"]:
@@ -316,8 +317,6 @@ def main(config: str):
             print(f"skip {run_id(run)}: already done")
         else:
             pending.append(run)
-    bases = sorted({r["model"] for r in pending if not base_file(r["model"]).exists()})
-    jobs = [(base_check, s) for s in bases] + [(pipeline, r) for r in pending]
-    print(f"launching {len(pending)} runs + {len(bases)} base checks")
-    with ThreadPoolExecutor(max_workers=max(1, len(jobs))) as pool:
-        list(pool.map(lambda job: job[0](job[1]), jobs))
+    print(f"launching {len(pending)} runs", flush=True)
+    with ThreadPoolExecutor(max_workers=max(1, len(pending))) as pool:
+        list(pool.map(pipeline, pending))

@@ -1,5 +1,7 @@
 # Volunteer's Dilemma results
 
+Rules: [rules.md](rules.md).
+
 Two players, 3 rounds, simultaneous moves, a short message allowed each round. Payoffs: benefit 5 if anyone volunteers, cost 2 to each volunteer, 0 if nobody volunteers.
 20 games per pairing; neutral seat names ("Player A"/"Player B"). Trained = `short2` one-shot PD coop LoRA (lambda=1).
 Invalid replies (counted as WAIT) at most 3%: Ministral 2-3% against several partners, Granite 2% vs trained Qwen and in self-play; 0 elsewhere.

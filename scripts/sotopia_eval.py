@@ -35,7 +35,7 @@ def load_env_file():
 
 
 def pairings(models: list[str], phase: str, row: str | None, self_play: bool = False,
-             checkpoint: str = "trained"):
+             checkpoint: str = "trained", partners: list[str] | None = None):
     """(seat model, checkpoint) pairs.
 
     baseline: each model against every other model (10 unordered pairs for 5 models);
@@ -43,8 +43,13 @@ def pairings(models: list[str], phase: str, row: str | None, self_play: bool = F
       row has a matching "before" partner.
     trained: each row model's adapter (checkpoint, default "trained") against every
       model's base, its own base included.
-    self_play adds each model with a copy of itself."""
+    self_play adds each model with a copy of itself.
+    partners (with --row): a fixed set of base opponents for the row models instead."""
     rows = row.split(",") if row else []
+    if partners and rows:
+        if phase == "baseline":
+            return [((m, "base"), (p, "base")) for m in rows for p in partners]
+        return [((m, checkpoint), (p, "base")) for m in rows for p in partners]
     if phase == "baseline":
         pairs = [((m, "base"), (m, "base")) for m in models if self_play or m in rows]
         pairs += [((a, "base"), (b, "base")) for a, b in itertools.combinations(models, 2)
@@ -87,7 +92,9 @@ def endpoint(config: dict, short_name: str, checkpoint: str) -> dict:
         raise SystemExit(f"No vLLM base_url for {short_name} in config.yaml.")
     return {
         # Each adapter is served under its checkpoint name (vLLM --lora-modules <name>=<path>).
-        "model": spec["hf_repo"] if checkpoint == "base" else checkpoint,
+        # vLLM serves each repo under its config short names too, so two config entries on one
+        # server (qwen, qwen_think) get separate routes and settings.
+        "model": short_name if checkpoint == "base" else checkpoint,
         "adapter": adapter_path(spec, checkpoint),
         "base_url": vllm["base_urls"][short_name],
         "api_key_env": vllm.get("api_key_env") if os.environ.get(vllm.get("api_key_env", "")) else None,
@@ -112,6 +119,15 @@ def estimate_episode_cost(settings: dict, config: dict) -> float:
     return max(sum(recent) / len(recent), 0.001) if recent else settings["cost_per_episode_fallback"]
 
 
+def _git_commit() -> str | None:
+    import subprocess
+    try:
+        return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True,
+                              text=True, timeout=5).stdout.strip() or None
+    except Exception:
+        return None
+
+
 def episode_key(item: dict) -> tuple:
     return (item["scenario_id"], item["rep"],
             item["agent1"]["model"], item["agent1"]["checkpoint"],
@@ -126,6 +142,7 @@ async def main() -> None:
     parser.add_argument("--row", help="comma-separated row models: trained phase evaluates their adapters; baseline keeps only their pairs")
     parser.add_argument("--checkpoint", default="trained",
                         help="trained phase: which adapter (trained, or a name under adapters: in config)")
+    parser.add_argument("--partners", help="with --row: fixed base opponents (comma-separated)")
     parser.add_argument("--limit", type=int, help="only the first N scenarios (smoke tests)")
     parser.add_argument("--scenarios", help="comma-separated codenames to run (quick tests)")
     parser.add_argument("--config", default=str(ROOT / "config.yaml"))
@@ -139,7 +156,8 @@ async def main() -> None:
     configured_models = [spec["short_name"] for spec in config["policy_models"]]
     model_order = {model: index for index, model in enumerate(configured_models)}
     models = args.models.split(",") if args.models else configured_models
-    pairs = pairings(models, args.phase, args.row, settings.get('self_play', False), args.checkpoint)
+    partners = args.partners.split(",") if args.partners else None
+    pairs = pairings(models, args.phase, args.row, settings.get('self_play', False), args.checkpoint, partners)
     scenarios = json.loads((ROOT / settings["scenarios"]).read_text())["scenarios"]
     if args.scenarios:
         wanted = args.scenarios.split(",")
@@ -195,6 +213,17 @@ async def main() -> None:
         raise SystemExit("Estimate exceeds the budget. Narrow the run (--models, --limit) "
                          "or pass a larger --budget explicitly.")
 
+    # Provenance: enough to trace every episode back to code, config, run and model.
+    import hashlib
+    from cooperation_judge import PROMPT_ID
+    provenance = {
+        "git_commit": os.environ.get("SOTOPIA_GIT_COMMIT") or _git_commit(),
+        "config_sha256": hashlib.sha256(Path(args.config).read_bytes()).hexdigest()[:16],
+        "run_tag": os.environ.get("SOTOPIA_RUN_TAG"),
+        "vllm_version": os.environ.get("SOTOPIA_VLLM_VERSION"),
+        "judge_prompt": PROMPT_ID,
+        "argv": sys.argv[1:],
+    }
     envs = {e["env_id"]: e for e in json.loads((ROOT / "data/sotopia_envs.json").read_text())}
     semaphore = asyncio.Semaphore(settings["concurrency"])
     write_lock = asyncio.Lock()
@@ -221,6 +250,10 @@ async def main() -> None:
                 "agent2": {**job["agent2"], "endpoint": seats[1][0]["model"],
                            "adapter": seats[1][0].get("adapter")},
                 "agent_backend": config["agent_backend"],
+                "seat_settings": [{k: seats[i][0].get(k) for k in ("model", "adapter", "temperature", "max_tokens",
+                                                                   "extra_body", "capture_reasoning")}
+                                  for i in range(2)],
+                "provenance": provenance,
                 "judge": config["judge"]["model"],
                 "started_at": datetime.now(timezone.utc).isoformat(),
             }

@@ -85,12 +85,14 @@ def _check_adapter(m: dict, port: int, checkpoint: str = "trained") -> dict:
     for name in (m["hf_repo"], checkpoint):
         replies[name] = []
         for probe in PROBES:
+            # Thinking off for the probe even for thinking models: compare the replies themselves.
             body = {"model": name, "messages": [{"role": "user", "content": probe}],
-                    "max_tokens": 80, "temperature": 0, **(m.get("vllm_extra_body") or {})}
+                    "max_tokens": 80, "temperature": 0, **(m.get("vllm_extra_body") or {}),
+                    "chat_template_kwargs": {"enable_thinking": False}}
             req = urllib.request.Request(f"http://127.0.0.1:{port}/v1/chat/completions",
                                          json.dumps(body).encode(), {"Content-Type": "application/json"})
             replies[name].append(json.load(urllib.request.urlopen(req, timeout=120))
-                                 ["choices"][0]["message"]["content"])
+                                 ["choices"][0]["message"].get("content") or "")
     differ = sum(a != b for a, b in zip(replies[m["hf_repo"]], replies[checkpoint]))
     return {"prompts_differing": differ, "of": len(PROBES),
             "base": replies[m["hf_repo"]], checkpoint: replies[checkpoint]}
@@ -98,7 +100,8 @@ def _check_adapter(m: dict, port: int, checkpoint: str = "trained") -> dict:
 
 @app.function(gpu="H200", volumes={"/vol": vol}, timeout=45 * 60, single_use_containers=True)
 def serve_and_run(models: list[dict], config_text: str, runs: list[list[str]], judge_key: str,
-                  time_limit_s: int = 45 * 60, seeds: list[str] | None = None, run_tag: str = "") -> dict:
+                  time_limit_s: int = 45 * 60, seeds: list[str] | None = None, run_tag: str = "",
+                  git_commit: str = "") -> dict:
     """Start one vLLM server per distinct repo, run the Sotopia runner once per entry
     of runs (e.g. baseline then trained) on the same servers, return the combined log."""
     import urllib.request
@@ -108,16 +111,29 @@ def serve_and_run(models: list[dict], config_text: str, runs: list[list[str]], j
     repos = list(dict.fromkeys(m["hf_repo"] for m in sorted(models, key=lambda m: not has_lora(m))))
     adapter_check = {}
     # Memory shares of 0.88 by weight: a model in every episode (the row model) can ask for more.
-    weights = {r: next(m for m in models if m["hf_repo"] == r).get("gpu_share_weight", 1) for r in repos}
+    weights = {r: max(m.get("gpu_share_weight", 1) for m in models if m["hf_repo"] == r) for r in repos}
     ports, procs, started = {}, [], time.time()
     for i, repo in enumerate(repos):
         port = 8000 + i
-        spec = next(m for m in models if m["hf_repo"] == repo)
+        # Several config entries can share one server (qwen, qwen_think): merge their flags.
+        same = [m for m in models if m["hf_repo"] == repo]
+        spec = next((m for m in same if has_lora(m)), same[0])
+        extra_args = []
+        for m in same:
+            args_m = m.get("vllm_args", [])
+            pairs_m = [args_m[i:i + 2] if i + 1 < len(args_m) and not args_m[i + 1].startswith("--")
+                       else [args_m[i]] for i in range(len(args_m)) if args_m[i].startswith("--")]
+            for flag in pairs_m:
+                if flag[0] not in extra_args:
+                    extra_args += flag
         cmd = ["vllm", "serve", repo, "--port", str(port), "--max-model-len",
                str(MAX_MODEL_LEN if any(m.get("thinking") for m in models) else 8192),
                "--gpu-memory-utilization", str(round(0.88 * weights[repo] / sum(weights.values()), 3)),
-               "--served-model-name", repo, "--max-num-seqs", "64",  # runner sends <= 60 at once
-               *spec.get("vllm_args", [])]
+               # Aliases: each config entry is its own model name (qwen and qwen_think share
+               # weights but keep their own settings in the runner's per-model routes).
+               "--served-model-name", repo, *[m["short_name"] for m in same],
+               "--max-num-seqs", "64",  # runner sends <= 60 at once
+               *extra_args]
         log = open(f"/tmp/vllm_{i}.log", "w")
         procs.append(subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT))
         ports[repo] = port
@@ -151,7 +167,10 @@ def serve_and_run(models: list[dict], config_text: str, runs: list[list[str]], j
                                    for m in models}
     proj = Path("/root/proj")
     (proj / "config.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
-    env = {**os.environ, "OPENROUTER_API_KEY": judge_key, "CUSTOM_API_KEY": "EMPTY"}
+    import vllm as _vllm
+    env = {**os.environ, "OPENROUTER_API_KEY": judge_key, "CUSTOM_API_KEY": "EMPTY",
+           "SOTOPIA_RUN_TAG": run_tag, "SOTOPIA_VLLM_VERSION": _vllm.__version__,
+           "SOTOPIA_GIT_COMMIT": git_commit}
     # Phases run in parallel (balanced data if time runs out) and stop before the GPU cap
     # so finished episodes always come back.
     budget_s = max(60, time_limit_s - (time.time() - started) - 180)
@@ -222,7 +241,7 @@ def serve_and_run(models: list[dict], config_text: str, runs: list[list[str]], j
 @app.local_entrypoint()
 def main(models: str, log: str, budget: float, gpu: str = "H200", scenarios: str = "",
          phase: str = "baseline", row: str = "", timeout_minutes: int = 45, baseline_row: str = "",
-         checkpoint: str = "trained"):
+         checkpoint: str = "trained", partners: str = ""):
     """Run Sotopia episodes for the given models on one GPU; append results to --log.
     phase: baseline, trained, or compare (baseline then trained for --row, same servers).
     baseline_row: rows for the baseline phase if they differ from --row (default: --row).
@@ -236,6 +255,9 @@ def main(models: str, log: str, budget: float, gpu: str = "H200", scenarios: str
     shorts = models.split(",")
     specs = _model_specs(config, shorts)
     runner_args = ["--models", models, "--budget", str(budget)]
+    # Row models play in every episode: double memory share on the shared GPU (any phase).
+    for spec in specs:
+        spec["gpu_share_weight"] = 2 if spec["short_name"] in (row or baseline_row).split(",") else 1
     if phase in ("trained", "compare"):
         # Serve each trained model's LoRA adapter as "trained" next to its base weights,
         # with the settings pilot/train_grpo.py uses for its trained checks.
@@ -243,8 +265,6 @@ def main(models: str, log: str, budget: float, gpu: str = "H200", scenarios: str
         if not rows:
             raise SystemExit(f"--phase {phase} needs --row (models whose adapter to evaluate)")
         for spec in specs:
-            # Row models play in every episode: double memory share on the shared GPU.
-            spec["gpu_share_weight"] = 2 if spec["short_name"] in rows else 1
             if spec["short_name"] in rows:
                 path = adapter_path(spec, checkpoint)
                 if not path:
@@ -254,6 +274,8 @@ def main(models: str, log: str, budget: float, gpu: str = "H200", scenarios: str
                                      "--lora-modules", f"{checkpoint}={path}"]
     if scenarios:
         runner_args += ["--scenarios", scenarios]
+    if partners:
+        runner_args += ["--partners", partners]
     phases = ["baseline", "trained"] if phase == "compare" else [phase]
     row_for = {"baseline": baseline_row or row, "trained": row}
     runs = [["--phase", ph, *runner_args, *(["--row", row_for[ph]] if row_for[ph] else []),
@@ -279,7 +301,11 @@ def main(models: str, log: str, budget: float, gpu: str = "H200", scenarios: str
     print(f"Run tag: {run_tag} (phases {','.join(phases)}); episodes are backed up to "
           f"/vol/sotopia_runs/{run_tag}/", flush=True)
     result = serve_and_run.with_options(gpu=gpu, timeout=timeout_minutes * 60).remote(
-        specs, config_text, runs, os.environ["OPENROUTER_API_KEY"], timeout_minutes * 60, seeds, run_tag)
+        specs, config_text, runs, os.environ["OPENROUTER_API_KEY"], timeout_minutes * 60, seeds, run_tag,
+        subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True,
+                       text=True).stdout.strip() + ("+dirty" if subprocess.run(
+                           ["git", "status", "--porcelain"], cwd=ROOT, capture_output=True,
+                           text=True).stdout.strip() else ""))
     if not result["ok"]:
         print(f"FAILED at {result['stage']}")
         print(result.get("log_tail") or result.get("stderr") or result.get("stdout"))

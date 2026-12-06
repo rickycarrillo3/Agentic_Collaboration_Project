@@ -241,11 +241,21 @@ async def run_episode(env: dict, seat_models: list[str], judge: str, max_turns: 
             # Hidden reasoning behind this action (thinking models only). Kept for
             # analysis; never shown to the partner or the judge.
             calls = [c for c in ledger[before:] if "reasoning" in c]
+            thoughts[name] = {}
             if calls:
+                text = "\n\n".join(c["reasoning"] or "" for c in calls)
                 thoughts[name] = {
-                    "reasoning": "\n\n".join(c["reasoning"] or "" for c in calls),
-                    "reasoning_tokens": sum(c.get("reasoning_tokens") or 0 for c in calls),
+                    "reasoning": text,
+                    # vLLM does not report reasoning tokens; the character count always exists.
+                    "reasoning_tokens": sum(c.get("reasoning_tokens") or 0 for c in calls) or None,
+                    "reasoning_chars": len(text),
                 }
+            # Trace of the model calls behind this action (traceability; cut-off thinking
+            # shows as finish_reason "length").
+            thoughts[name]["calls"] = [
+                {k: c.get(k) for k in ("model", "finish_reason", "prompt_tokens", "completion_tokens",
+                                       "empty", "error") if c.get(k) is not None}
+                for c in ledger[before:]]
         for name in names:
             if actions[name].action_type != "none":
                 transcript.append({

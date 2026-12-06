@@ -15,6 +15,20 @@ policy_models:  # priority order; drop from the end if time runs short
     adapter: /vol/adapters/short2/qwen3.5-9b_coop_oneshot/final  # GRPO coop one-shot PD, 13 steps (team run short2)
     adapters:  # other checkpoints, evaluated with --checkpoint <name>
       coop_long: /vol/adapters/long1/qwen3.5-9b_coop_multiturn/final  # long1: multi-turn PD, 60 steps x 64 games (team-recommended Qwen)
+  - short_name: qwen_think
+    # Qwen3.5-9B with thinking ON (same weights and adapters as qwen). A separate name keeps
+    # its episodes apart from thinking-off Qwen. Hidden reasoning is logged per turn; never
+    # shown to the partner or the judge. Adapters were trained with thinking off.
+    hf_repo: Qwen/Qwen3.5-9B
+    openrouter: qwen/qwen3.5-9b
+    thinking: true
+    max_tokens: 8192  # reasoning counts toward the limit (~3.9k seen per turn on OpenRouter)
+    openrouter_extra_body: {reasoning: {enabled: true}}
+    vllm_extra_body: {chat_template_kwargs: {enable_thinking: true}}
+    vllm_args: [--reasoning-parser, qwen3]  # returns reasoning separately from the reply
+    adapter: /vol/adapters/short2/qwen3.5-9b_coop_oneshot/final
+    adapters:
+      coop_long: /vol/adapters/long1/qwen3.5-9b_coop_multiturn/final
   - short_name: olmo
     hf_repo: allenai/Olmo-3-7B-Instruct
     adapter: /vol/adapters/short2/olmo3-7b_coop_oneshot/final  # team run short2

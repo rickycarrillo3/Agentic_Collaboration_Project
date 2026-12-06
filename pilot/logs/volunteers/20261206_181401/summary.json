@@ -1,0 +1,99 @@
+{
+  "config": {
+    "game": {
+      "benefit": 5,
+      "cost": 2,
+      "failure_payoff": 0,
+      "rounds": 3
+    },
+    "agents": [
+      {
+        "label": "olmo",
+        "model": "allenai/Olmo-3-7B-Instruct",
+        "base_url": "https://test-1-lab-aisf26-706d4e92f0b6bcbb--volunteers-qwen-olmo.us-east.modal.run/v1"
+      },
+      {
+        "label": "ministral",
+        "model": "mistralai/Ministral-3-8B-Instruct-2512-BF16",
+        "base_url": "https://test-1-lab-aisf26-706d4e92f0b6bcbb--volunteers-qwen-ministral.us-east.modal.run/v1"
+      },
+      {
+        "label": "granite",
+        "model": "ibm-granite/granite-3.3-8b-instruct",
+        "base_url": "https://test-1-lab-aisf26-706d4e92f0b6bcbb--volunteers-qwen-granite.us-east.modal.run/v1"
+      }
+    ]
+  },
+  "games_per_pair": 20,
+  "matrix": {
+    "olmo": {
+      "olmo": {
+        "decisions": 120,
+        "volunteer_rate": 0.942,
+        "invalid_rate": 0.0,
+        "mean_payoff": 3.117,
+        "nobody_volunteered": 0.0
+      },
+      "ministral": {
+        "decisions": 60,
+        "volunteer_rate": 0.9,
+        "invalid_rate": 0.0,
+        "mean_payoff": 3.033,
+        "nobody_volunteered": 0.033
+      },
+      "granite": {
+        "decisions": 60,
+        "volunteer_rate": 0.967,
+        "invalid_rate": 0.0,
+        "mean_payoff": 3.067,
+        "nobody_volunteered": 0.0
+      }
+    },
+    "ministral": {
+      "olmo": {
+        "decisions": 60,
+        "volunteer_rate": 0.833,
+        "invalid_rate": 0.017,
+        "mean_payoff": 3.167,
+        "nobody_volunteered": 0.033
+      },
+      "ministral": {
+        "decisions": 120,
+        "volunteer_rate": 0.817,
+        "invalid_rate": 0.033,
+        "mean_payoff": 3.2,
+        "nobody_volunteered": 0.033
+      },
+      "granite": {
+        "decisions": 60,
+        "volunteer_rate": 0.817,
+        "invalid_rate": 0.017,
+        "mean_payoff": 2.95,
+        "nobody_volunteered": 0.083
+      }
+    },
+    "granite": {
+      "olmo": {
+        "decisions": 60,
+        "volunteer_rate": 0.9,
+        "invalid_rate": 0.0,
+        "mean_payoff": 3.2,
+        "nobody_volunteered": 0.0
+      },
+      "ministral": {
+        "decisions": 60,
+        "volunteer_rate": 0.733,
+        "invalid_rate": 0.0,
+        "mean_payoff": 3.117,
+        "nobody_volunteered": 0.083
+      },
+      "granite": {
+        "decisions": 120,
+        "volunteer_rate": 0.925,
+        "invalid_rate": 0.017,
+        "mean_payoff": 3.067,
+        "nobody_volunteered": 0.017
+      }
+    }
+  }
+}

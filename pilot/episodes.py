@@ -87,7 +87,7 @@ def play(specs, gen, render_prompt, encode, decode, eos_id, lam):
             "coop_first": f["labels_shown"][0] == f["coop_label"],
             "split": f["split"],
             "k": k,
-            # For the viewer (viewer.html): the full interaction, both seats.
+            # For web/episode_viewer.html: the full interaction, both seats.
             "framing": f,
             "player_id": e["s"]["player_id"],
             "prompts": e["prompts"],

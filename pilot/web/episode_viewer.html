@@ -210,7 +210,7 @@ function renderDetail(e) {
     </details>`;
 }
 
-// Served over http (python3 -m http.server): viewer.html?src=a.jsonl&src=b.jsonl loads those files.
+// Served by pilot/config_ui.py: episode_viewer.html?src=/logs/a.jsonl&src=/logs/b.jsonl loads those files.
 const srcs = new URLSearchParams(location.search).getAll("src");
 if (srcs.length) Promise.all(srcs.map(async (s) => {
   const r = await fetch(s);

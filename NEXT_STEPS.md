@@ -9,7 +9,7 @@ Status as of 2026-12-06. The full design is in [PLAN.md](PLAN.md).
   - **one-shot:** one decision, no history, scored right away.
   - **multi-turn:** k turns, with k random and hidden (default 5–10). After each turn both players see both choices and both payoffs. Score = mean over the turns.
 - **Trainer.** `pilot/train_grpo.py` runs GRPO + LoRA on Modal. It includes the stopping rule and the manipulation check.
-- **Run picker.** `pilot/config_ui.py` and `pilot/config.html`: choose model × environment × condition and the hyperparameters, then save `pilot/runs/<name>.json`.
+- **Run picker.** `pilot/config_ui.py` and `pilot/web/run_picker.html`: choose model × environment × condition and the hyperparameters, then save `pilot/runs/<name>.json`.
 - **Model list.** `pilot/models.json`, with verified Hugging Face IDs.
 - **Local tests pass:** `python3 pilot/test_pd_env.py`.
 

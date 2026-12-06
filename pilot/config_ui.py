@@ -1,9 +1,13 @@
-"""Run picker: python3 pilot/config_ui.py, then open the printed URL (port 8765, or the next free one).
+"""Local pages: python3 pilot/config_ui.py, then open the printed URL (port 8765, or the next free one).
 
-Serves config.html and models.json; Save writes pilot/runs/<name>.json (never overwrites).
+Serves pilot/web/ (run picker at /, episode viewer, policy explainer), models.json, and pilot/logs/
+so the episode viewer can open logs: /web/episode_viewer.html?src=/logs/<path>.jsonl
+Save in the run picker writes pilot/runs/<name>.json (never overwrites).
 """
 import json
+import posixpath
 import re
+import urllib.parse
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 
@@ -18,8 +22,9 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         if self.path in ("/", "/index.html"):
-            self.path = "/config.html"
-        if self.path not in ("/config.html", "/models.json"):
+            self.path = "/web/run_picker.html"
+        path = posixpath.normpath(urllib.parse.unquote(self.path.split("?", 1)[0]))
+        if not (path == "/models.json" or path.startswith(("/web/", "/logs/"))):
             return self.send_error(404)
         super().do_GET()
 
@@ -54,5 +59,7 @@ if __name__ == "__main__":
             break
         except OSError:
             continue
-    print(f"Run picker at http://127.0.0.1:{port}  (Ctrl+C to stop)", flush=True)
+    url = f"http://127.0.0.1:{port}"
+    print(f"Run picker:       {url}\nEpisode viewer:   {url}/web/episode_viewer.html\n"
+          f"Policy explainer: {url}/web/policy_explainer.html\n(Ctrl+C to stop)", flush=True)
     server.serve_forever()

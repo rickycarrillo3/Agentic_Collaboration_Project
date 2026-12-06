@@ -125,7 +125,9 @@ pilot/
   episodes.py            # plays one-shot / multi-turn episodes token by token (shared by training and checks)
   models.json            # model registry (HF ids, chat-template flags)
   config_ui.py           # run picker server -> runs/<name>.json
-  config.html            # run picker page
+  web/run_picker.html    # run picker page (served by config_ui.py)
+  web/episode_viewer.html # browse played episodes, both seats, turn by turn
+  web/policy_explainer.html # what the policy sees, does, and is rewarded for
   runs/                  # saved run configs (committed)
   train_grpo.py          # GRPO + LoRA training
   train_rft_fallback.py  # rejection-sampling SFT fallback

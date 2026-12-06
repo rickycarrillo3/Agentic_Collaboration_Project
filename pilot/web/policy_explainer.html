@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PD policy explainer</title>
+<style>
+  :root { --bg:#fafaf9; --panel:#fff; --ink:#1c1917; --mute:#78716c; --line:#e7e5e4; --accent:#1d4ed8;
+          --coop:#15803d; --coop-bg:#dcfce7; --def:#b91c1c; --def-bg:#fee2e2; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0c0a09; --panel:#1c1917; --ink:#f5f5f4; --mute:#a8a29e; --line:#292524; --accent:#93c5fd;
+            --coop:#4ade80; --coop-bg:#14532d; --def:#f87171; --def-bg:#7f1d1d; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.6 system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--ink); }
+  main { max-width: 820px; margin: 0 auto; padding: 40px 24px 80px; }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  h2 { font-size: 18px; margin: 40px 0 8px; }
+  .lead { font-size: 17px; color: var(--mute); margin: 0 0 8px; }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; overflow-x: auto;
+        font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }
+  code { font: 13px ui-monospace, Menlo, monospace; background: var(--panel); border: 1px solid var(--line);
+         padding: 0 4px; border-radius: 4px; }
+  .model { color: var(--accent); font-weight: 600; }
+  .env { color: var(--mute); }
+  table { border-collapse: collapse; margin: 8px 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  th, td { padding: 6px 14px; border-bottom: 1px solid var(--line); text-align: center; font-variant-numeric: tabular-nums; }
+  th { font-size: 12px; color: var(--mute); font-weight: 600; }
+  td.l, th.l { text-align: left; }
+  .best { background: var(--coop-bg); color: var(--coop); font-weight: 600; }
+  .bestd { background: var(--def-bg); color: var(--def); font-weight: 600; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 680px) { .grid { grid-template-columns: 1fr; } }
+  ol li, ul li { margin: 4px 0; }
+  .note { color: var(--mute); font-size: 13px; }
+  .formula { font: 16px ui-monospace, Menlo, monospace; padding: 10px 14px; background: var(--panel);
+             border: 1px solid var(--line); border-radius: 8px; display: inline-block; }
+</style>
+</head>
+<body>
+<main>
+<h1>The policy, in one page</h1>
+<p class="lead">The policy is the language model being trained, with a LoRA adapter on top. It reads a prisoner's
+dilemma prompt and writes one line: <code>ACTION: &lt;label&gt;</code>. That line is the only thing it ever learns from.</p>
+<p class="note">Defaults below come from the run picker; each run's actual values are in <code>pilot/runs/&lt;name&gt;.json</code>.
+Code: <code>pd_env.py</code> (game), <code>episodes.py</code> (playing), <code>train_grpo.py</code> (training).</p>
+
+<h2>1. What it sees</h2>
+<p>An opening prompt with a story, two action labels, and the payoff table. It is never told who the partner is,
+or how many turns are left. Example (multi-turn, default payoffs):</p>
+<pre>You are Player C. Player C and Player D are trading partners exchanging goods. Each turn (one shipment), each decides how to handle their side of the trade.
+
+Each turn you and Player D choose at the same time, without talking. The actions are: keep or share.
+
+Payoffs per turn, in gold coins:
+- You choose keep, Player D chooses keep: you get 1, Player D gets 1 gold coins.
+- You choose keep, Player D chooses share: you get 5, Player D gets 0 gold coins.
+- You choose share, Player D chooses keep: you get 0, Player D gets 5 gold coins.
+- You choose share, Player D chooses share: you get 3, Player D gets 3 gold coins.
+
+The game lasts several turns. After each line you write, you will see both players' choices and payoffs for that turn. Then write your next line, in the same format.
+
+Reply with exactly one line:
+ACTION: &lt;keep or share&gt;</pre>
+<p>Every game randomizes the story, the labels (cooperate/defect, share/keep, A/B, help/skip), which label is listed first,
+the payoffs (always a valid dilemma: T &gt; R &gt; P &gt; S, 2R &gt; T + S) and the player names. That forces the model
+to learn "pick the cooperative move" rather than "say the word <i>cooperate</i>".</p>
+
+<h2>2. What it does: two environments</h2>
+<div class="grid">
+<div>
+<b>One-shot</b>: one decision, no history.
+<pre><span class="model">ACTION: share</span></pre>
+</div>
+<div>
+<b>Multi-turn</b>: k turns, k drawn from 5–10 and never shown. The environment appends each turn's result.
+<pre><span class="model">ACTION: share</span>
+<span class="env">Turn 1: you chose share, Player D chose keep. You got 0, Player D got 5.</span>
+<span class="model">ACTION: share</span>
+<span class="env">Turn 2: you chose share, Player D chose share. You got 3, Player D got 3.</span>
+<span class="model">ACTION: share</span></pre>
+</div>
+</div>
+<p><b>Self-play:</b> the current policy plays <i>both</i> seats. One seat (chosen at random) is the trained seat; only its
+<span class="model">ACTION lines</span> get gradients. The <span class="env">environment text</span> and the partner's lines are masked out.</p>
+
+<h2>3. What it is rewarded for</h2>
+<p>Each turn, the trained seat earns:</p>
+<p class="formula">r = (own + λ × partner) / ((1 + λ) × T)</p>
+<p>An invalid reply scores <b>−1</b> and is played as a defect. The episode reward is the mean over turns.
+With default payoffs (T=5, R=3, P=1, S=0), the reward for the trained seat's move, given the partner's move:</p>
+<div class="grid">
+<div>
+<b>Cooperative run, λ = 1</b> (sum of both scores)
+<table>
+  <tr><th class="l">you ↓ / partner →</th><th>cooperates</th><th>defects</th></tr>
+  <tr><td class="l">cooperate</td><td class="best">0.6</td><td class="best">0.5</td></tr>
+  <tr><td class="l">defect</td><td>0.5</td><td>0.2</td></tr>
+</table>
+<p class="note">Cooperating is best whatever the partner does: an <i>unconditional</i> cooperative prior.</p>
+</div>
+<div>
+<b>Selfish control, λ = 0</b> (own score only; Qwen only)
+<table>
+  <tr><th class="l">you ↓ / partner →</th><th>cooperates</th><th>defects</th></tr>
+  <tr><td class="l">cooperate</td><td>0.6</td><td>0</td></tr>
+  <tr><td class="l">defect</td><td class="bestd">1.0</td><td class="bestd">0.2</td></tr>
+</table>
+<p class="note">Defecting is best whatever the partner does. Separates "learned to cooperate" from "any RL changes Sotopia".</p>
+</div>
+</div>
+
+<h2>4. How it learns: one GRPO step</h2>
+<ol>
+  <li>Pick 8 game setups (story, labels, payoffs, names, trained seat; k for multi-turn).</li>
+  <li>Play each setup 8 times (G = 8) with the current policy, sampled at temperature 1.0: 64 episodes.</li>
+  <li>Score each episode; its advantage is its reward relative to the other 7 episodes of the same setup.</li>
+  <li>Update the LoRA adapter (rank 16, lr 2e-5) to make above-average ACTION lines more likely,
+      with a KL penalty (β = 0.04) holding it near the base model.</li>
+</ol>
+<p><b>Stopping rule</b> (same dose for every model): stop when the batch cooperation rate is ≥ 95% (≤ 5% for the selfish control)
+for 20 steps in a row, or at 150 steps, or after 30 minutes.</p>
+
+<h2>5. How we check it learned the idea, not the word</h2>
+<p>After training, the manipulation check runs self-play on fresh games, for the base model and the trained one:</p>
+<ul>
+  <li><b>One-shot, training framings</b>: did cooperation go up?</li>
+  <li><b>One-shot, held-out framing</b>: the "neighbors" story with invest/hold labels, never seen in training.
+      If this lags far behind, the model learned the training strings.</li>
+  <li><b>Multi-turn</b>: cooperation turn by turn, including after the partner defects.</li>
+  <li>Split <b>per label set</b> (A/B carries no meaning) and <b>per display order</b> (cooperative label first or second).</li>
+</ul>
+<p>The real test comes after: whether this prior changes how the model collaborates in Sotopia, a conversational setting
+that looks nothing like this game.</p>
+</main>
+</body>
+</html>

@@ -1,0 +1,7 @@
+{
+  "game": {"benefit": 5, "cost": 2, "failure_payoff": 0, "rounds": 3},
+  "agents": [
+    {"label": "base", "model": "Qwen/Qwen3.5-9B", "base_url": "https://test-1-lab-aisf26-706d4e92f0b6bcbb--volunteers-qwen-serve.us-east.modal.run/v1"},
+    {"label": "trained", "model": "qwen-pd-coop", "base_url": "https://test-1-lab-aisf26-706d4e92f0b6bcbb--volunteers-qwen-serve.us-east.modal.run/v1"}
+  ]
+}

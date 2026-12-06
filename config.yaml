@@ -1,0 +1,54 @@
+# Single source of truth for models, endpoints and Sotopia eval settings (PLAN.md).
+# T2 owns merges. Secrets are named by environment variable, never stored here.
+
+policy_models:  # priority order; drop from the end if time runs short
+  - short_name: qwen
+    hf_repo: Qwen/Qwen3.5-9B
+    openrouter: qwen/qwen3.5-9b
+    openrouter_extra_body: {reasoning: {enabled: false, exclude: true}}
+    vllm_extra_body: {chat_template_kwargs: {enable_thinking: false}}
+  - short_name: olmo
+    hf_repo: allenai/Olmo-3-7B-Instruct
+    openrouter: null  # not on OpenRouter: Modal vLLM only
+  - short_name: ministral
+    hf_repo: mistralai/Ministral-3-8B-Instruct-2512
+    openrouter: mistralai/ministral-8b-2512
+  - short_name: llama
+    hf_repo: meta-llama/Llama-3.1-8B-Instruct
+    openrouter: meta-llama/llama-3.1-8b-instruct
+  - short_name: granite
+    hf_repo: ibm-granite/granite-3.3-8b-instruct
+    openrouter: null  # not on OpenRouter: Modal vLLM only
+
+# Where agents run. "openrouter" is for pipeline shakedown only: PLAN.md requires
+# base and trained checkpoints on the same Modal vLLM stack for real numbers.
+agent_backend: openrouter
+openrouter_base_url: https://openrouter.ai/api/v1
+vllm:
+  # S2 fills these in: one OpenAI-compatible server per model.
+  base_urls: {}  # e.g. qwen: https://<workspace>--vllm-qwen.modal.run/v1
+  api_key_env: VLLM_API_KEY
+  trained_model_name: trained  # LoRA module name served via --lora-modules
+
+# One judge for now: Richard's cooperation prompt (2026-12-06). Add sotopia_eval to also
+# score Sotopia-Eval's 7 dimensions (PLAN.md's joint goal completion).
+judges: [cooperation]
+
+judge:
+  model: anthropic/claude-sonnet-5.5
+  base_url: https://openrouter.ai/api/v1
+  api_key_env: OPENROUTER_API_KEY
+  # Pinned provider: "Claude Platform on AWS" returned content_filter (0 tokens) on a
+  # benign Sotopia eval prompt that Anthropic and Bedrock scored normally (2026-12-06).
+  extra_body: {provider: {order: [anthropic, amazon-bedrock], allow_fallbacks: false}}
+  max_tokens: 4000
+
+sotopia:
+  scenarios: logs/scenarios.json
+  episodes_per_scenario: 1  # per pairing; seats alternate across scenarios and repeats
+  max_turns: 20
+  agent_temperature: 0.7
+  agent_max_tokens: 512
+  concurrency: 30
+  budget_usd: 1.00  # per run; the runner refuses larger estimates and stops at the cap
+  cost_per_episode_fallback: 0.05  # used until logs/ has episodes scored with these judges

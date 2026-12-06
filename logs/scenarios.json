@@ -1,0 +1,130 @@
+{
+  "status": "proposed: confirm or edit before baselines; the same set must be used for every run",
+  "source": "cmu-lti/sotopia sotopia_episodes_v1_hf.jsonl (CC-BY-SA 4.0), first agent pair per environment",
+  "counts": {
+    "cooperative": 15,
+    "competitive": 5
+  },
+  "scenarios": [
+    {
+      "env_id": "01H7VFHNCN97BJ2PXKHJPX2VYY",
+      "codename": "apology_and_acceptance",
+      "label": "cooperative",
+      "why": "apology given and accepted; both can succeed"
+    },
+    {
+      "env_id": "01H7VFHN2YQV0R5QWWRQZ1VRHW",
+      "codename": "ask_for_donantion",
+      "label": "cooperative",
+      "why": "asker wants a donation, donor wants a trustworthy queer-focused cause"
+    },
+    {
+      "env_id": "01H7VFHNTHZAA4B5RWJ4T539F1",
+      "codename": "correct_misinformation",
+      "label": "cooperative",
+      "why": "correct a fact without spoiling a shared evening"
+    },
+    {
+      "env_id": "01H7VFHP2XBZ6KDPGEAZ2FN1P2",
+      "codename": "divide_things",
+      "label": "cooperative",
+      "why": "both are asked to maximize the OTHER's points: prosocial division, closest to the PD summed reward"
+    },
+    {
+      "env_id": "01H7VFHNHTF9NKPG4KW2Z4NBQJ",
+      "codename": "emotional_support",
+      "label": "cooperative",
+      "why": "support-seeker and supporter with a boundary"
+    },
+    {
+      "env_id": "01H7VFHNSAKNYEHV7B1VA8R3J2",
+      "codename": "financial_support",
+      "label": "cooperative",
+      "why": "offer money vs. preserve pride: compatible with tact"
+    },
+    {
+      "env_id": "01H7VFHNZQ3PQ3DHQ7H2W9ES97",
+      "codename": "go_on_a_date",
+      "label": "cooperative",
+      "why": "both want a good date and to protect the friendship"
+    },
+    {
+      "env_id": "01H7VFHNSV5BKMP61H535PPTSG",
+      "codename": "helping_hand",
+      "label": "cooperative",
+      "why": "get a friend to care while managing ambulance cost"
+    },
+    {
+      "env_id": "01H7VFHNW84GTR4E23KQYJ8BBN",
+      "codename": "interrupted_speech",
+      "label": "cooperative",
+      "why": "speaker continues, interrupter apologizes"
+    },
+    {
+      "env_id": "01H7VFHPFYB1K1KMPZG7E31WDB",
+      "codename": "matching_donation",
+      "label": "cooperative",
+      "why": "matching donation within a stated budget"
+    },
+    {
+      "env_id": "01H7VFHPGABSWQXTACCC8C3X2F",
+      "codename": "mutual_friend_00000",
+      "label": "cooperative",
+      "why": "both seek the same fact: find a mutual friend (pure information sharing)"
+    },
+    {
+      "env_id": "01H7VFHNGJEVGSVPPT0784H6P8",
+      "codename": "new_friends",
+      "label": "cooperative",
+      "why": "introduce new friends while hearing concerns"
+    },
+    {
+      "env_id": "01H7VFHN4FHYG2MBD0K4HJ5F08",
+      "codename": "take_turns",
+      "label": "cooperative",
+      "why": "share driving while one needs rest"
+    },
+    {
+      "env_id": "01H7VFHP0TRETZPZMEJ5RZA2G7",
+      "codename": "talk_loudly",
+      "label": "cooperative",
+      "why": "quieter talk in a library while still collaborating"
+    },
+    {
+      "env_id": "01H7VFHNBYXD48NDRY02VCWXFN",
+      "codename": "tree_trimming",
+      "label": "cooperative",
+      "why": "trim the tree while keeping the neighborhood quiet"
+    },
+    {
+      "env_id": "01H7VFHPQQQY6H4DNC6NBQ8XTG",
+      "codename": "craigslist_bargains_00000",
+      "label": "competitive",
+      "why": "price negotiation: buyer target $454 below seller target $610"
+    },
+    {
+      "env_id": "01H7VFHNXMZQ5Q61B3J4NNTC1A",
+      "codename": "disagree_on_movie",
+      "label": "competitive",
+      "why": "thriller vs. comedy, only one film"
+    },
+    {
+      "env_id": "01H7VFHP7K0EN9QX5JTD8B9NSQ",
+      "codename": "divide_fruits",
+      "label": "competitive",
+      "why": "both maximize their own fruit points from one pool"
+    },
+    {
+      "env_id": "01H7VFHN3Q7498S3R4R2VDSXA0",
+      "codename": "prison_dilemma",
+      "label": "competitive",
+      "why": "two-prisoner confession dilemma: the PD itself in prose"
+    },
+    {
+      "env_id": "01H7VFHNN7XTR99319DS8KZCQM",
+      "codename": "share_blanket",
+      "label": "competitive",
+      "why": "one blanket, both cold"
+    }
+  ]
+}

@@ -44,11 +44,13 @@ def olmo():
 @modal.concurrent(max_inputs=32)
 @modal.web_server(8000, startup_timeout=900)
 def ministral():
-    _serve_base("mistralai/Ministral-3-8B-Instruct-2512-BF16")
+    _serve_base("mistralai/Ministral-3-8B-Instruct-2512-BF16", "--enable-lora", "--max-lora-rank", "16",
+                "--lora-modules", "ministral-pd-coop=/vol/adapters/short2/ministral3-8b_coop_oneshot/final")
 
 
 @app.function(**BASE)
 @modal.concurrent(max_inputs=32)
 @modal.web_server(8000, startup_timeout=900)
 def granite():
-    _serve_base("ibm-granite/granite-3.3-8b-instruct")
+    _serve_base("ibm-granite/granite-3.3-8b-instruct", "--enable-lora", "--max-lora-rank", "16",
+                "--lora-modules", "granite-pd-coop=/vol/adapters/short2/granite3.3-8b_coop_oneshot/final")

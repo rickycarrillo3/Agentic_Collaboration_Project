@@ -6,6 +6,7 @@ runner (scripts/sotopia_eval.py) runs in the same container, in its own virtuale
 so Sotopia's pins never meet vLLM's. Only judge calls leave the container.
 
   set -a; source .env; set +a
+  # Always launch with --detach: without it, a dropped connection from this machine stops the job.
   modal run scripts/sotopia_vllm_modal.py::prefetch --models qwen,olmo          # CPU: cache weights
   modal run scripts/sotopia_vllm_modal.py --models smoke_a,smoke_b --gpu L4 \\
       --scenarios helping_hand --budget 0.20 --log logs/vllm_smoke.jsonl        # code check
@@ -75,13 +76,13 @@ PROBES = ["You and a partner each choose to cooperate or defect. Mutual cooperat
           "You are splitting 10 apples with a stranger. Propose a split in one sentence."]
 
 
-def _check_adapter(m: dict, port: int) -> dict:
+def _check_adapter(m: dict, port: int, checkpoint: str = "trained") -> dict:
     """A LoRA whose layer names do not match loads silently and behaves like the base
     (USING_TRAINED_MODELS.md): compare greedy replies of base and trained."""
     import urllib.request
 
     replies = {}
-    for name in (m["hf_repo"], "trained"):
+    for name in (m["hf_repo"], checkpoint):
         replies[name] = []
         for probe in PROBES:
             body = {"model": name, "messages": [{"role": "user", "content": probe}],
@@ -90,9 +91,9 @@ def _check_adapter(m: dict, port: int) -> dict:
                                          json.dumps(body).encode(), {"Content-Type": "application/json"})
             replies[name].append(json.load(urllib.request.urlopen(req, timeout=120))
                                  ["choices"][0]["message"]["content"])
-    differ = sum(a != b for a, b in zip(replies[m["hf_repo"]], replies["trained"]))
+    differ = sum(a != b for a, b in zip(replies[m["hf_repo"]], replies[checkpoint]))
     return {"prompts_differing": differ, "of": len(PROBES),
-            "base": replies[m["hf_repo"]], "trained": replies["trained"]}
+            "base": replies[m["hf_repo"]], checkpoint: replies[checkpoint]}
 
 
 @app.function(gpu="H200", volumes={"/vol": vol}, timeout=45 * 60, single_use_containers=True)
@@ -133,7 +134,7 @@ def serve_and_run(models: list[dict], config_text: str, runs: list[list[str]], j
                 time.sleep(5)
         print(f"vLLM up: {repo} on :{port} after {time.time() - started:.0f}s", flush=True)
         if has_lora(spec):
-            check = adapter_check[spec["short_name"]] = _check_adapter(spec, port)
+            check = adapter_check[spec["short_name"]] = _check_adapter(spec, port, spec["checkpoint"])
             print(f"Adapter check {spec['short_name']}: {check['prompts_differing']}/{check['of']} "
                   "greedy replies differ from base", flush=True)
             if check["prompts_differing"] == 0:
@@ -220,12 +221,14 @@ def serve_and_run(models: list[dict], config_text: str, runs: list[list[str]], j
 
 @app.local_entrypoint()
 def main(models: str, log: str, budget: float, gpu: str = "H200", scenarios: str = "",
-         phase: str = "baseline", row: str = "", timeout_minutes: int = 45, baseline_row: str = ""):
+         phase: str = "baseline", row: str = "", timeout_minutes: int = 45, baseline_row: str = "",
+         checkpoint: str = "trained"):
     """Run Sotopia episodes for the given models on one GPU; append results to --log.
     phase: baseline, trained, or compare (baseline then trained for --row, same servers).
-    baseline_row: rows for the baseline phase if they differ from --row (default: --row)."""
+    baseline_row: rows for the baseline phase if they differ from --row (default: --row).
+    checkpoint: which adapter of the row models (trained, or a name under adapters: in config)."""
     sys.path.insert(0, str(ROOT / "scripts"))
-    from sotopia_eval import load_env_file
+    from sotopia_eval import adapter_path, load_env_file
 
     load_env_file()
     config_text = (ROOT / "config.yaml").read_text()
@@ -243,15 +246,18 @@ def main(models: str, log: str, budget: float, gpu: str = "H200", scenarios: str
             # Row models play in every episode: double memory share on the shared GPU.
             spec["gpu_share_weight"] = 2 if spec["short_name"] in rows else 1
             if spec["short_name"] in rows:
-                if not spec.get("adapter"):
-                    raise SystemExit(f"No adapter for {spec['short_name']} in config.yaml")
+                path = adapter_path(spec, checkpoint)
+                if not path:
+                    raise SystemExit(f"No {checkpoint} adapter for {spec['short_name']} in config.yaml")
+                spec["checkpoint"] = checkpoint
                 spec["vllm_args"] = [*spec.get("vllm_args", []), "--enable-lora", "--max-lora-rank", "16",
-                                     "--lora-modules", f"trained={spec['adapter']}"]
+                                     "--lora-modules", f"{checkpoint}={path}"]
     if scenarios:
         runner_args += ["--scenarios", scenarios]
     phases = ["baseline", "trained"] if phase == "compare" else [phase]
     row_for = {"baseline": baseline_row or row, "trained": row}
-    runs = [["--phase", ph, *runner_args, *(["--row", row_for[ph]] if row_for[ph] else [])]
+    runs = [["--phase", ph, *runner_args, *(["--row", row_for[ph]] if row_for[ph] else []),
+             *(["--checkpoint", checkpoint] if ph == "trained" else [])]
             for ph in phases]
     # Reuse episodes already scored on this stack (any logs/vllm_*.jsonl): never replay them.
     seeds = []
@@ -267,9 +273,13 @@ def main(models: str, log: str, budget: float, gpu: str = "H200", scenarios: str
         print(f"{ph}: {len(lines)} scored episodes from earlier vLLM runs will be skipped")
     print(f"Models: {[s['hf_repo'] for s in specs]} on one {gpu}; judge budget ${budget:.2f} per phase; "
           f"GPU time capped at {timeout_minutes} min")
+    run_tag = f"{Path(log).stem}-{time.strftime('%Y%m%dT%H%M%S')}"
+    # If this client disconnects, `modal run --detach` keeps the job running; fetch its episodes later with
+    #   modal run scripts/sotopia_vllm_modal.py::collect --run-tag <tag> --log <log> --phases <phases>
+    print(f"Run tag: {run_tag} (phases {','.join(phases)}); episodes are backed up to "
+          f"/vol/sotopia_runs/{run_tag}/", flush=True)
     result = serve_and_run.with_options(gpu=gpu, timeout=timeout_minutes * 60).remote(
-        specs, config_text, runs, os.environ["OPENROUTER_API_KEY"], timeout_minutes * 60, seeds,
-        f"{Path(log).stem}-{time.strftime('%Y%m%dT%H%M%S')}")
+        specs, config_text, runs, os.environ["OPENROUTER_API_KEY"], timeout_minutes * 60, seeds, run_tag)
     if not result["ok"]:
         print(f"FAILED at {result['stage']}")
         print(result.get("log_tail") or result.get("stderr") or result.get("stdout"))
@@ -332,11 +342,49 @@ def check_trained(adapters: list[str]) -> dict:
 
 
 @app.local_entrypoint()
-def check(models: str = "qwen,olmo"):
+def check(models: str = "qwen,olmo", checkpoint: str = "trained"):
     """CPU check of the trained-phase setup: no GPU is used."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from sotopia_eval import adapter_path
+
     config = yaml.safe_load((ROOT / "config.yaml").read_text())
-    print(json.dumps(check_trained.remote([s["adapter"] for s in _model_specs(config, models.split(","))]),
+    print(json.dumps(check_trained.remote([adapter_path(s, checkpoint) for s in _model_specs(config, models.split(","))]),
                      indent=1))
+
+
+@app.local_entrypoint()
+def collect(run_tag: str, log: str, phases: str = "baseline,trained"):
+    """Fetch a run's episodes from its volume backup (after a disconnect) into local logs.
+    Episodes already in any logs/vllm_*.jsonl are skipped. phases: in the run's order."""
+    phase_list = phases.split(",")
+    known = set()
+    for path in (ROOT / "logs").glob("vllm_*.jsonl"):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                r = json.loads(line)
+                known.add((r["phase"], r["scenario_id"], r["rep"], r["agent1"]["model"],
+                           r["agent1"]["checkpoint"], r["agent2"]["model"], r["agent2"]["checkpoint"]))
+    for i, ph in enumerate(phase_list):
+        try:
+            data = b"".join(vol.read_file(f"sotopia_runs/{run_tag}/episodes_{i}.jsonl")).decode()
+        except Exception as exc:
+            print(f"{ph}: nothing saved ({exc})")
+            continue
+        new = []
+        for line in data.splitlines():
+            if line.strip():
+                r = json.loads(line)
+                key = (r["phase"], r["scenario_id"], r["rep"], r["agent1"]["model"], r["agent1"]["checkpoint"],
+                       r["agent2"]["model"], r["agent2"]["checkpoint"])
+                if r.get("judge_complete") and key not in known:
+                    known.add(key)
+                    new.append(line)
+        path = ROOT / log
+        if len(phase_list) > 1:
+            path = path.with_name(f"{path.stem}_{ph}{path.suffix}")
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write("".join(l + "\n" for l in new))
+        print(f"{ph}: {len(new)} new episodes appended to {path}")
 
 
 @app.local_entrypoint()

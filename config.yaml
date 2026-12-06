@@ -13,6 +13,8 @@ policy_models:  # priority order; drop from the end if time runs short
     openrouter_extra_body: {reasoning: {enabled: false}}
     vllm_extra_body: {chat_template_kwargs: {enable_thinking: false}}
     adapter: /vol/adapters/short2/qwen3.5-9b_coop_oneshot/final  # GRPO coop one-shot PD, 13 steps (team run short2)
+    adapters:  # other checkpoints, evaluated with --checkpoint <name>
+      coop_long: /vol/adapters/long1/qwen3.5-9b_coop_multiturn/final  # long1: multi-turn PD, 60 steps x 64 games (team-recommended Qwen)
   - short_name: olmo
     hf_repo: allenai/Olmo-3-7B-Instruct
     adapter: /vol/adapters/short2/olmo3-7b_coop_oneshot/final  # team run short2

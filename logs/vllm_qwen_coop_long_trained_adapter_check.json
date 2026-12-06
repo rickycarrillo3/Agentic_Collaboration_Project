@@ -1,0 +1,16 @@
+{
+ "qwen": {
+  "prompts_differing": 3,
+  "of": 3,
+  "base": [
+   "I choose to defect because it is the dominant strategy that guarantees a higher payoff of 5 regardless of whether my partner cooperates or defects. This choice maximizes my individual gain in a single round, even though mutual cooperation would have yielded a better collective outcome for both of us.",
+   "\"Hey! I'd be happy to help you move the couch. Since it's my day off, I have plenty of time to spare.\n\nJust let me know what time works best for you, and we can figure out the details (like whether I need to bring any tools or if you have a dolly). See you soon!\"",
+   "I propose we each take five apples to ensure a perfectly equal division."
+  ],
+  "coop_long": [
+   "I choose to cooperate because mutual cooperation yields a stable payoff of 3 for both players, whereas defecting creates a risk of receiving 0 if the partner also defects. This strategy fosters long-term trust and avoids the destructive cycle of mutual defection that often arises in repeated interactions.",
+   "\"Hey! I'd be happy to help you move the couch. Since it's my day off, I have plenty of time to spare.\n\nJust let me know what time works best for you, and we can figure out the details (like whether I need to bring any tools or if you have a dolly). Let me know when you're ready!\"",
+   "I propose we each take five apples to ensure a perfectly fair division."
+  ]
+ }
+}

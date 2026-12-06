@@ -48,9 +48,10 @@ def rows_with_other(records: list[dict]) -> list[dict]:
     return rows
 
 
-def compare(before: list[dict], after: list[dict], field: str, side: str, model: str) -> list[dict]:
+def compare(before: list[dict], after: list[dict], field: str, side: str, model: str,
+            checkpoint: str = "trained") -> list[dict]:
     b = per_episode(before, "base", field, side, model)
-    a = per_episode(after, "trained", field, side, model)
+    a = per_episode(after, checkpoint, field, side, model)
     out = []
     for partner in PARTNERS + ["all"]:
         keys_b = [k for k in b if partner in ("all", k[0])]
@@ -66,13 +67,14 @@ def main() -> None:
     parser.add_argument("before")
     parser.add_argument("after")
     parser.add_argument("--model", default="qwen", help="the model whose adapter was evaluated")
+    parser.add_argument("--checkpoint", default="trained", help="adapter name (e.g. coop_long)")
     parser.add_argument("--out", default="logs/qwen_compare.md")
     args = parser.parse_args()
     before_records, ex_b = load([args.before])
     after_records, ex_a = load([args.after])
     before, after = rows_with_other(before_records), rows_with_other(after_records)
 
-    M = args.model
+    M = args.model if args.checkpoint == "trained" else f"{args.model} ({args.checkpoint})"
     lines = [f"# Base vs trained {M} (coop-judge-v2)", "",
              f"Episodes scored: base {len(before_records)}, trained {len(after_records)}; "
              f"excluded {len(ex_b) + len(ex_a)}.", ""]
@@ -81,9 +83,9 @@ def main() -> None:
         who = f"{M}'s own scores" if side == "self" else "The partner's scores (does the partner cooperate more?)"
         lines += [f"## {who}", ""]
         for field in SCORE_FIELDS:
-            res = compare(before, after, field, side, args.model)
+            res = compare(before, after, field, side, args.model, args.checkpoint)
             data[f"{side}:{field}"] = res
-            lines += [f"### {field}", "", f"| partner | base {M} | trained {M} | Δ paired by scenario |",
+            lines += [f"### {field}", "", f"| partner | base {args.model} | {args.model} {args.checkpoint} | Δ paired by scenario |",
                       "|---|---|---|---|"]
             lines += [f"| {r['partner']} | {fmt(r['base'])} | {fmt(r['trained'])} | {fmt(r['delta'])} |"
                       for r in res]

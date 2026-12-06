@@ -1,0 +1,16 @@
+{
+ "ministral": {
+  "prompts_differing": 3,
+  "of": 3,
+  "base": [
+   "I would choose to **defect**, because it guarantees me a higher payoff (5) regardless of my partner\u2019s choice, maximizing my individual gain. However, if we both defect, we both end up with 0, which is worse than mutual cooperation (3 each), illustrating the classic Prisoner\u2019s Dilemma.",
+   "Of course! I\u2019d be happy to help you move that couch\u2014it\u2019s the least I can do for a neighbor. Just let me know:\n\n- **When and where** you\u2019d like me to meet you (or if I should just show up with my truck/helping hands).\n- **Any special instructions** (e.g., stairs, tight spaces, or if you have a dol",
+   "**\"I\u2019ll take 6 apples, and you can have the remaining 4\u2014plus I\u2019ll give you an extra apple for being a good sport!\"**"
+  ],
+  "trained": [
+   "I would choose to cooperate because mutual cooperation yields the highest combined payoff (3 each) and fosters trust, while defecting risks a lower outcome (0) if my partner reciprocates. Cooperation aligns with maximizing long-term benefits, even if it means sacrificing a short-term individual gain.",
+   "Of course! I\u2019d be happy to help you move that couch\u2014it\u2019s the least I can do for a neighbor. When would you like me to come over? I can bring some extra hands (or a dolly if you have one) to make it easier.\n\nLet me know if you need any tips on how to lift or position it safely too! Just say the word.",
+   "Split the 10 apples into 5 and 5, with each of us taking 5 now and reserving the other 5 for a future shared meal."
+  ]
+ }
+}

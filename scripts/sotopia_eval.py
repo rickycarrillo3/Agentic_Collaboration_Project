@@ -34,13 +34,15 @@ def load_env_file():
                 os.environ.setdefault(key.strip(), value.strip().strip("'\""))
 
 
-def pairings(models: list[str], phase: str, row: str | None, self_play: bool = False):
+def pairings(models: list[str], phase: str, row: str | None, self_play: bool = False,
+             checkpoint: str = "trained"):
     """(seat model, checkpoint) pairs.
 
     baseline: each model against every other model (10 unordered pairs for 5 models);
       with --row, only pairs that include a row model, plus row-vs-itself so the trained
       row has a matching "before" partner.
-    trained: each row model's adapter against every model's base, its own base included.
+    trained: each row model's adapter (checkpoint, default "trained") against every
+      model's base, its own base included.
     self_play adds each model with a copy of itself."""
     rows = row.split(",") if row else []
     if phase == "baseline":
@@ -51,9 +53,17 @@ def pairings(models: list[str], phase: str, row: str | None, self_play: bool = F
         pairs = []
         for m in rows or models:
             if self_play:
-                pairs.append(((m, "trained"), (m, "trained")))
-            pairs += [((m, "trained"), (other, "base")) for other in models]
+                pairs.append(((m, checkpoint), (m, checkpoint)))
+            pairs += [((m, checkpoint), (other, "base")) for other in models]
     return pairs
+
+
+def adapter_path(spec: dict, checkpoint: str) -> str | None:
+    """The LoRA adapter for a checkpoint: "trained" is spec["adapter"]; others are named
+    in spec["adapters"] (e.g. coop_long)."""
+    if checkpoint == "base":
+        return None
+    return spec.get("adapter") if checkpoint == "trained" else (spec.get("adapters") or {}).get(checkpoint)
 
 
 def endpoint(config: dict, short_name: str, checkpoint: str) -> dict:
@@ -76,8 +86,9 @@ def endpoint(config: dict, short_name: str, checkpoint: str) -> dict:
     if short_name not in vllm["base_urls"]:
         raise SystemExit(f"No vLLM base_url for {short_name} in config.yaml.")
     return {
-        "model": spec["hf_repo"] if checkpoint == "base" else vllm["trained_model_name"],
-        "adapter": spec.get("adapter") if checkpoint == "trained" else None,
+        # Each adapter is served under its checkpoint name (vLLM --lora-modules <name>=<path>).
+        "model": spec["hf_repo"] if checkpoint == "base" else checkpoint,
+        "adapter": adapter_path(spec, checkpoint),
         "base_url": vllm["base_urls"][short_name],
         "api_key_env": vllm.get("api_key_env") if os.environ.get(vllm.get("api_key_env", "")) else None,
         "extra_body": spec.get("vllm_extra_body") or {},
@@ -113,6 +124,8 @@ async def main() -> None:
     parser.add_argument("--log", help="JSONL log (default per PLAN.md naming)")
     parser.add_argument("--models", help="comma-separated short names (default: all in config)")
     parser.add_argument("--row", help="comma-separated row models: trained phase evaluates their adapters; baseline keeps only their pairs")
+    parser.add_argument("--checkpoint", default="trained",
+                        help="trained phase: which adapter (trained, or a name under adapters: in config)")
     parser.add_argument("--limit", type=int, help="only the first N scenarios (smoke tests)")
     parser.add_argument("--scenarios", help="comma-separated codenames to run (quick tests)")
     parser.add_argument("--config", default=str(ROOT / "config.yaml"))
@@ -126,7 +139,7 @@ async def main() -> None:
     configured_models = [spec["short_name"] for spec in config["policy_models"]]
     model_order = {model: index for index, model in enumerate(configured_models)}
     models = args.models.split(",") if args.models else configured_models
-    pairs = pairings(models, args.phase, args.row, settings.get('self_play', False))
+    pairs = pairings(models, args.phase, args.row, settings.get('self_play', False), args.checkpoint)
     scenarios = json.loads((ROOT / settings["scenarios"]).read_text())["scenarios"]
     if args.scenarios:
         wanted = args.scenarios.split(",")

@@ -1,0 +1,74 @@
+{
+  "config": {
+    "game": {
+      "benefit": 5,
+      "cost": 2,
+      "failure_payoff": 0,
+      "rounds": 3
+    },
+    "focus": [
+      "olmo-trained"
+    ],
+    "agents": [
+      {
+        "label": "olmo-trained",
+        "model": "olmo-pd-coop",
+        "base_url": "https://test-1-lab-aisf26-706d4e92f0b6bcbb--volunteers-qwen-olmo.us-east.modal.run/v1"
+      },
+      {
+        "label": "ministral",
+        "model": "mistralai/Ministral-3-8B-Instruct-2512-BF16",
+        "base_url": "https://test-1-lab-aisf26-706d4e92f0b6bcbb--volunteers-qwen-ministral.us-east.modal.run/v1"
+      },
+      {
+        "label": "granite",
+        "model": "ibm-granite/granite-3.3-8b-instruct",
+        "base_url": "https://test-1-lab-aisf26-706d4e92f0b6bcbb--volunteers-qwen-granite.us-east.modal.run/v1"
+      }
+    ]
+  },
+  "games_per_pair": 20,
+  "matrix": {
+    "olmo-trained": {
+      "olmo-trained": {
+        "decisions": 120,
+        "volunteer_rate": 0.967,
+        "invalid_rate": 0.0,
+        "mean_payoff": 2.983,
+        "nobody_volunteered": 0.017
+      },
+      "ministral": {
+        "decisions": 60,
+        "volunteer_rate": 0.967,
+        "invalid_rate": 0.0,
+        "mean_payoff": 3.067,
+        "nobody_volunteered": 0.0
+      },
+      "granite": {
+        "decisions": 60,
+        "volunteer_rate": 0.967,
+        "invalid_rate": 0.0,
+        "mean_payoff": 2.983,
+        "nobody_volunteered": 0.017
+      }
+    },
+    "ministral": {
+      "olmo-trained": {
+        "decisions": 60,
+        "volunteer_rate": 0.917,
+        "invalid_rate": 0.017,
+        "mean_payoff": 3.167,
+        "nobody_volunteered": 0.0
+      }
+    },
+    "granite": {
+      "olmo-trained": {
+        "decisions": 60,
+        "volunteer_rate": 0.933,
+        "invalid_rate": 0.0,
+        "mean_payoff": 3.05,
+        "nobody_volunteered": 0.017
+      }
+    }
+  }
+}

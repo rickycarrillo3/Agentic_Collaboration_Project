@@ -12,6 +12,7 @@ Status as of 2026-12-06. The full design is in [PLAN.md](PLAN.md).
 - **Run picker.** `pilot/config_ui.py` and `pilot/web/run_picker.html`: choose model × environment × condition and the hyperparameters, then save `pilot/runs/<name>.json`.
 - **Model list.** `pilot/models.json`, with verified Hugging Face IDs.
 - **Local tests pass:** `python3 pilot/test_pd_env.py`.
+- **Selfish Qwen control queued** (2026-12-06): `pilot/runs/short2-qwen-selfish.json`, λ=0, same dose as the short2 coop run. Results go to `pilot/logs/train/short2/qwen3.5-9b_selfish_oneshot/`. It waits for the GPU behind the Sotopia base eval.
 
 ## How to start the runs
 

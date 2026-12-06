@@ -1,0 +1,54 @@
+16:00:46 + 6.4m  container up: model weights loaded
+16:01:49 + 7.5m  vLLM engine ready
+16:02:03 + 7.7m  == olmo3-7b_coop_oneshot: base check done
+16:02:03 + 7.7m  0%|          | 0/40 [00:00<?, ?it/s]Traceback (most recent call last):
+16:02:03 + 7.7m  !! olmo3-7b_coop_oneshot failed, see /Users/ricardocarrillo/Desktop/aisf_hackathon_project/pilot/logs/train/short2/olmo3-7b_coop_oneshot/error.txt; continuing
+16:02:03 + 7.7m  AttributeError: 'Olmo3Model' object has no attribute 'do_not_compile'. Did you mean: 'aot_compile'?
+16:02:03 + 7.7m  training loop started
+16:03:09 + 0.0m  == olmo3-7b_coop_oneshot: queued (base check, train, trained check in one container)
+16:04:37 +10.3m  !! qwen3.5-9b_coop_oneshot failed, see /Users/ricardocarrillo/Desktop/aisf_hackathon_project/pilot/logs/train/short2/qwen3.5-9b_coop_oneshot/error.txt; continuing
+16:04:37 +10.3m  Traceback (most recent call last):
+16:04:37 +10.3m  RuntimeError: it->second->use_count > 0 INTERNAL ASSERT FAILED at "/__w/pytorch/pytorch/aten/src/ATen/core/CachingHostAllocator.h":921, please report a bug to PyTorch.
+16:05:05 + 0.0m  == qwen3.5-9b_coop_oneshot: queued (base check, train, trained check in one container)
+16:07:27 + 2.4m  container up: model weights loaded
+16:08:41 + 3.6m  vLLM engine ready
+16:09:10 + 4.1m  == qwen3.5-9b_coop_oneshot: BEFORE  oneshot_train coop 0.675 (invalid 0.0) | oneshot_heldout coop 0.4 (invalid 0.0) | multiturn coop 0.5917 (invalid 0.0)
+16:09:11 + 4.1m  training loop started
+16:11:33 + 6.5m  step 1: reward 0.469, coop 0.562, invalid 0.000, partner 0.562, kl 0.000, loss 0.000
+16:11:36 + 6.6m  step 2: reward 0.627, coop 0.781, invalid 0.000, partner 0.781, kl 0.054, loss 0.002
+16:11:39 + 6.6m  step 3: reward 0.594, coop 0.812, invalid 0.000, partner 0.812, kl 0.099, loss 0.004
+16:11:41 + 6.6m  step 4: reward 0.632, coop 0.938, invalid 0.000, partner 0.938, kl 0.230, loss 0.009
+16:11:44 + 6.7m  step 5: reward 0.666, coop 1.000, invalid 0.000, partner 1.000, kl 0.087, loss 0.003
+16:11:46 + 6.7m  step 6: reward 0.685, coop 1.000, invalid 0.000, partner 1.000, kl 0.084, loss 0.003
+16:11:49 + 6.8m  step 7: reward 0.688, coop 1.000, invalid 0.000, partner 1.000, kl 0.152, loss 0.006
+16:11:51 + 6.8m  step 8: reward 0.668, coop 0.938, invalid 0.000, partner 0.938, kl 0.922, loss 0.037
+16:11:54 + 6.9m  step 9: reward 0.653, coop 1.000, invalid 0.000, partner 1.000, kl 0.076, loss 0.003
+16:11:56 + 6.9m  step 10: reward 0.635, coop 1.000, invalid 0.000, partner 1.000, kl 0.154, loss 0.006
+16:11:59 + 6.9m  step 11: reward 0.694, coop 1.000, invalid 0.000, partner 1.000, kl 0.433, loss 0.017
+16:12:01 + 7.0m  step 12: reward 0.651, coop 1.000, invalid 0.000, partner 1.000, kl 0.159, loss 0.006
+16:12:04 + 7.0m  step 13: reward 0.603, coop 1.000, invalid 0.000, partner 1.000, kl 0.128, loss 0.005
+16:12:07 + 7.1m  == qwen3.5-9b_coop_oneshot: AFTER   oneshot_train coop 1.0 (invalid 0.0) | oneshot_heldout coop 0.9 (invalid 0.075) | multiturn coop 1.0 (invalid 0.0)
+16:13:07 +10.0m  container up: model weights loaded
+16:13:58 +10.9m  vLLM engine ready
+16:14:14 +11.1m  == olmo3-7b_coop_oneshot: BEFORE  oneshot_train coop 0.425 (invalid 0.0) | oneshot_heldout coop 0.075 (invalid 0.0) | multiturn coop 0.5208 (invalid 0.025)
+16:14:17 +11.2m  training loop started
+16:14:17 +11.2m  step 1: reward 0.401, coop 0.469, invalid 0.000, partner 0.469, kl 0.000, loss -0.000
+16:14:19 +11.2m  step 2: reward 0.544, coop 0.656, invalid 0.031, partner 0.656, kl 0.004, loss 0.430
+16:14:21 +11.2m  step 3: reward 0.599, coop 0.844, invalid 0.000, partner 0.844, kl 0.008, loss 0.000
+16:14:22 +11.3m  step 4: reward 0.559, coop 0.781, invalid 0.000, partner 0.781, kl 0.013, loss 0.001
+16:14:24 +11.3m  step 5: reward 0.600, coop 0.812, invalid 0.000, partner 0.812, kl 0.085, loss -0.020
+16:14:26 +11.3m  step 6: reward 0.601, coop 0.688, invalid 0.000, partner 0.688, kl 0.290, loss 0.012
+16:14:28 +11.4m  step 7: reward 0.663, coop 0.906, invalid 0.000, partner 0.906, kl 0.774, loss 0.031
+16:14:30 +11.4m  step 8: reward 0.652, coop 0.844, invalid 0.000, partner 0.844, kl 10.200, loss 0.408
+16:14:32 +11.4m  step 9: reward 0.653, coop 1.000, invalid 0.000, partner 1.000, kl 0.014, loss 0.001
+16:14:34 +11.5m  step 10: reward 0.609, coop 0.844, invalid 0.000, partner 0.844, kl 1.243, loss 0.050
+16:14:35 +11.5m  step 11: reward 0.636, coop 0.969, invalid 0.031, partner 0.969, kl 0.440, loss 0.092
+16:14:37 +11.5m  step 12: reward 0.578, coop 0.781, invalid 0.000, partner 0.781, kl 0.955, loss 0.038
+16:14:39 +11.5m  step 13: reward 0.603, coop 1.000, invalid 0.000, partner 1.000, kl 0.377, loss 0.015
+16:14:41 +11.6m  step 14: reward 0.641, coop 0.938, invalid 0.000, partner 0.938, kl 1.235, loss 0.049
+16:14:43 +11.6m  step 15: reward 0.654, coop 1.000, invalid 0.000, partner 1.000, kl 0.479, loss 0.019
+16:14:45 +11.6m  step 16: reward 0.603, coop 1.000, invalid 0.000, partner 1.000, kl 0.306, loss 0.012
+16:14:47 +11.7m  step 17: reward 0.638, coop 1.000, invalid 0.000, partner 1.000, kl 0.080, loss 0.003
+16:14:48 +11.7m  step 18: reward 0.711, coop 1.000, invalid 0.000, partner 1.000, kl 0.020, loss 0.001
+16:14:50 +11.7m  step 19: reward 0.701, coop 1.000, invalid 0.000, partner 1.000, kl 0.595, loss 0.024
+16:14:53 +11.8m  == olmo3-7b_coop_oneshot: AFTER   oneshot_train coop 1.0 (invalid 0.0) | oneshot_heldout coop 0.95 (invalid 0.0) | multiturn coop 0.7083 (invalid 0.0312)

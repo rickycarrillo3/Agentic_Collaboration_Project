@@ -1,0 +1,23 @@
+{
+  "run_id": "olmo3-7b_coop_oneshot",
+  "run": {
+    "model": "olmo3-7b",
+    "condition": "coop",
+    "env": "oneshot",
+    "lam": 1.0
+  },
+  "hf_id": "allenai/Olmo-3-7B-Instruct",
+  "method": "grpo",
+  "stop_step": 19,
+  "stop_reason": "converged",
+  "minutes": 1.9,
+  "adapter": "/vol/adapters/short2/olmo3-7b_coop_oneshot/final",
+  "dropped_args": [],
+  "versions": {
+    "trl": "1.19.0",
+    "transformers": "5.22.2",
+    "vllm": "0.34.0",
+    "peft": "0.22.0",
+    "torch": "2.14.0"
+  }
+}

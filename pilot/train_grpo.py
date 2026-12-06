@@ -33,7 +33,8 @@ image = (
 app = modal.App("pd-grpo", image=image)
 vol = modal.Volume.from_name("pd-pilot", create_if_missing=True)
 secret = modal.Secret.from_dict({k: os.environ[k] for k in ("HF_TOKEN",) if os.environ.get(k)})
-GPU = dict(gpu="H100", volumes={"/vol": vol}, secrets=[secret])
+GPU = dict(gpu="H100", volumes={"/vol": vol}, secrets=[secret],
+           single_use_containers=True)  # fresh process per run: a crashed run left GPU state that broke the next
 
 # LoRA on the language model's attention + MLP projections; never on a vision tower.
 LORA_TARGET = r"^(?!.*(visual|vision)).*\.(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)$"

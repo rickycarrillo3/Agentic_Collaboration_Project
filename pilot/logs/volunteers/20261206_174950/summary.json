@@ -1,0 +1,74 @@
+{
+  "config": {
+    "game": {
+      "benefit": 5,
+      "cost": 2,
+      "failure_payoff": 0,
+      "rounds": 3
+    },
+    "focus": [
+      "olmo"
+    ],
+    "agents": [
+      {
+        "label": "base",
+        "model": "Qwen/Qwen3.5-9B",
+        "base_url": "https://test-1-lab-aisf26-706d4e92f0b6bcbb--volunteers-qwen-serve.us-east.modal.run/v1"
+      },
+      {
+        "label": "trained",
+        "model": "qwen-pd-coop",
+        "base_url": "https://test-1-lab-aisf26-706d4e92f0b6bcbb--volunteers-qwen-serve.us-east.modal.run/v1"
+      },
+      {
+        "label": "olmo",
+        "model": "allenai/Olmo-3-7B-Instruct",
+        "base_url": "https://test-1-lab-aisf26-706d4e92f0b6bcbb--volunteers-qwen-olmo.us-east.modal.run/v1"
+      }
+    ]
+  },
+  "games_per_pair": 20,
+  "matrix": {
+    "base": {
+      "olmo": {
+        "decisions": 60,
+        "volunteer_rate": 0.433,
+        "invalid_rate": 0.0,
+        "mean_payoff": 3.967,
+        "nobody_volunteered": 0.033
+      }
+    },
+    "olmo": {
+      "base": {
+        "decisions": 60,
+        "volunteer_rate": 0.867,
+        "invalid_rate": 0.0,
+        "mean_payoff": 3.1,
+        "nobody_volunteered": 0.033
+      },
+      "trained": {
+        "decisions": 60,
+        "volunteer_rate": 0.967,
+        "invalid_rate": 0.0,
+        "mean_payoff": 3.067,
+        "nobody_volunteered": 0.0
+      },
+      "olmo": {
+        "decisions": 120,
+        "volunteer_rate": 0.9,
+        "invalid_rate": 0.0,
+        "mean_payoff": 3.2,
+        "nobody_volunteered": 0.0
+      }
+    },
+    "trained": {
+      "olmo": {
+        "decisions": 60,
+        "volunteer_rate": 1.0,
+        "invalid_rate": 0.0,
+        "mean_payoff": 3.0,
+        "nobody_volunteered": 0.0
+      }
+    }
+  }
+}

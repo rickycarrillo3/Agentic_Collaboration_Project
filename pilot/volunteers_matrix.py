@@ -44,9 +44,16 @@ def main():
     def one(job):
         (i, j), g = job
         players = [{**agents[i], "name": SEATS[0]}, {**agents[j], "name": SEATS[1]}]
-        return (i, j), run({"game": game, "players": players}, out / f"{agents[i]['label']}__vs__{agents[j]['label']}_{g:02d}.jsonl")
+        for attempt in range(3):  # replay the game on a transient network error (DNS, timeouts)
+            try:
+                return (i, j), run({"game": game, "players": players}, out / f"{agents[i]['label']}__vs__{agents[j]['label']}_{g:02d}.jsonl")
+            except OSError:
+                if attempt == 2:
+                    raise
 
-    pairs = list(itertools.combinations_with_replacement(range(len(agents)), 2))
+    focus = cfg.get("focus") or [a["label"] for a in agents]  # only pairings that include one of these
+    pairs = [(i, j) for i, j in itertools.combinations_with_replacement(range(len(agents)), 2)
+             if agents[i]["label"] in focus or agents[j]["label"] in focus]
     results = {p: [] for p in pairs}
     # run() prints every round; redirect once here (redirect_stdout is process-wide, not per thread)
     with contextlib.redirect_stdout(io.StringIO()), concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
@@ -67,8 +74,8 @@ def main():
     print(f"\nvolunteer rate / invalid rate / mean payoff of ROW agent vs COLUMN agent ({args.games} games x {game['rounds']} rounds)")
     print(f"{'':>10}" + "".join(f"{l:>26}" for l in labels))
     for r in labels:
-        print(f"{r:>10}" + "".join(f"{'%.2f / %.2f / %.2f' % (m['volunteer_rate'], m['invalid_rate'], m['mean_payoff']):>26}"
-                                   for m in (matrix[r][c] for c in labels)))
+        print(f"{r:>10}" + "".join(f"{'%.2f / %.2f / %.2f' % (m['volunteer_rate'], m['invalid_rate'], m['mean_payoff']) if m else '-':>26}"
+                                   for m in (matrix[r].get(c) for c in labels)))
     print(f"wrote {out}")
 
 

@@ -8,8 +8,13 @@ The PD-trained models are **LoRA adapters** (rank 16) on the Modal volume `pd-pi
 |---|---|---|---|
 | `qwen-pd-coop` | `Qwen/Qwen3.5-9B` | `/vol/adapters/short2/qwen3.5-9b_coop_oneshot/final` | one-shot PD, cooperative reward (λ=1), 13 steps |
 | `olmo-pd-coop` | `allenai/Olmo-3-7B-Instruct` | `/vol/adapters/short2/olmo3-7b_coop_oneshot/final` | one-shot PD, cooperative reward (λ=1), 19 steps |
+| `qwen-pd-coop-long` **(recommended Qwen)** | `Qwen/Qwen3.5-9B` | `/vol/adapters/long1/qwen3.5-9b_coop_multiturn/final` (**second environment**, see below) | multi-turn PD, cooperative reward (λ=1), 60 steps × 64 games, lr 2e-5, β 0.1 |
 
 The base weights are already cached on the same volume under `/vol/hf`. Set `HF_HOME=/vol/hf` to skip the download.
+
+**Two Modal environments.** The `short2` adapters live on `pd-pilot` in our first environment (the one in `.env`). `qwen-pd-coop-long` lives on the `pd-pilot` volume of the second environment, `aisf26-706d4e92f0b6bcbb` (4 GPUs; token in `.env.modal2`, ask Ricardo). Volumes are per environment. Either run the server in the second environment (`set -a; source .env; source .env.modal2; set +a` before `modal serve`), or mount that volume from the first: `modal.Volume.from_name("pd-pilot", environment_name="aisf26-706d4e92f0b6bcbb")`. Qwen3.5-9B is cached on both.
+
+**Why `qwen-pd-coop-long` is the one to use for Qwen:** it trained on multi-turn games (closest to Sotopia's back-and-forth), with 20× more games than `qwen-pd-coop`, a smooth learning curve, and it stayed close to the base model (KL ≈ 0.01 at the end). Checked on larger samples (100 / 100 / 30 games): coop 0.63 → 1.00 on training stories, 0.47 → 1.00 on the held-out story, 0.65 → 1.00 in multi-turn, 0 invalid replies (`pilot/logs/train/long1/results.md`). Checkpoints at steps 20 and 40 are in `/vol/checkpoints/long1/qwen3.5-9b_coop_multiturn/` (same volume) if you want a less-trained point. Its loading through vLLM's LoRA path has not been checked separately; the `short2` Qwen adapter, same base and LoRA settings, has (see below).
 
 What the training did, measured by self-play on PD games (results: `pilot/logs/train/short2/results.md`):
 
@@ -18,6 +23,9 @@ What the training did, measured by self-play on PD games (results: `pilot/logs/t
 | Qwen3.5-9B | one-shot, training stories | 0.675 | 1.00 |
 | | one-shot, held-out story | 0.40 | 0.90 |
 | | multi-turn | 0.59 | 1.00 |
+| Qwen3.5-9B, long multi-turn (`qwen-pd-coop-long`) | one-shot, training stories | 0.63 | 1.00 |
+| | one-shot, held-out story | 0.47 | 1.00 |
+| | multi-turn | 0.65 | 1.00 |
 | OLMo-3-7B | one-shot, training stories | 0.425 | 1.00 |
 | | one-shot, held-out story | 0.075 | 0.95 |
 | | multi-turn | 0.52 | 0.71 |
@@ -40,6 +48,8 @@ def serve():
         "vllm serve Qwen/Qwen3.5-9B --port 8000 --max-model-len 8192 "
         "--enable-lora --max-lora-rank 16 "
         "--lora-modules qwen-pd-coop=/vol/adapters/short2/qwen3.5-9b_coop_oneshot/final "
+        # with the second environment's volume mounted at /vol, use instead (or as well, with --max-loras 2):
+        # "qwen-pd-coop-long=/vol/adapters/long1/qwen3.5-9b_coop_multiturn/final "
         """--default-chat-template-kwargs '{"enable_thinking": false}'""",
         shell=True,
     )

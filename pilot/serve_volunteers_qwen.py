@@ -25,8 +25,8 @@ def serve():
     ])
 
 
-def _serve_base(hf_id):
-    subprocess.Popen(["vllm", "serve", hf_id, "--port", "8000", "--max-model-len", "8192"])
+def _serve_base(hf_id, *extra):
+    subprocess.Popen(["vllm", "serve", hf_id, "--port", "8000", "--max-model-len", "8192", *extra])
 
 
 BASE = dict(gpu="L40S", timeout=60 * 60, volumes={"/vol": volume}, image=image, scaledown_window=300)
@@ -36,7 +36,8 @@ BASE = dict(gpu="L40S", timeout=60 * 60, volumes={"/vol": volume}, image=image, 
 @modal.concurrent(max_inputs=32)
 @modal.web_server(8000, startup_timeout=900)
 def olmo():
-    _serve_base("allenai/Olmo-3-7B-Instruct")
+    _serve_base("allenai/Olmo-3-7B-Instruct", "--enable-lora", "--max-lora-rank", "16",
+                "--lora-modules", "olmo-pd-coop=/vol/adapters/short2/olmo3-7b_coop_oneshot/final")
 
 
 @app.function(**BASE)

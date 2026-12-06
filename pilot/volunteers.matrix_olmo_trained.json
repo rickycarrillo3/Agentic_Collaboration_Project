@@ -1,0 +1,43 @@
+{
+  "game": {
+    "benefit": 5,
+    "cost": 2,
+    "failure_payoff": 0,
+    "rounds": 3
+  },
+  "focus": [
+    "olmo-trained"
+  ],
+  "agents": [
+    {
+      "label": "base",
+      "model": "Qwen/Qwen3.5-9B",
+      "base_url": "https://test-1-lab-aisf26-706d4e92f0b6bcbb--volunteers-qwen-serve.us-east.modal.run/v1"
+    },
+    {
+      "label": "trained",
+      "model": "qwen-pd-coop",
+      "base_url": "https://test-1-lab-aisf26-706d4e92f0b6bcbb--volunteers-qwen-serve.us-east.modal.run/v1"
+    },
+    {
+      "label": "olmo",
+      "model": "allenai/Olmo-3-7B-Instruct",
+      "base_url": "https://test-1-lab-aisf26-706d4e92f0b6bcbb--volunteers-qwen-olmo.us-east.modal.run/v1"
+    },
+    {
+      "label": "olmo-trained",
+      "model": "olmo-pd-coop",
+      "base_url": "https://test-1-lab-aisf26-706d4e92f0b6bcbb--volunteers-qwen-olmo.us-east.modal.run/v1"
+    },
+    {
+      "label": "ministral",
+      "model": "mistralai/Ministral-3-8B-Instruct-2512-BF16",
+      "base_url": "https://test-1-lab-aisf26-706d4e92f0b6bcbb--volunteers-qwen-ministral.us-east.modal.run/v1"
+    },
+    {
+      "label": "granite",
+      "model": "ibm-granite/granite-3.3-8b-instruct",
+      "base_url": "https://test-1-lab-aisf26-706d4e92f0b6bcbb--volunteers-qwen-granite.us-east.modal.run/v1"
+    }
+  ]
+}

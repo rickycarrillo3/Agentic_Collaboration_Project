@@ -343,3 +343,18 @@ def main(config: str):
     print(f"launching {len(pending)} runs", flush=True)
     with ThreadPoolExecutor(max_workers=max(1, len(pending))) as pool:
         list(pool.map(pipeline, pending))
+
+
+@app.local_entrypoint()
+def check(config: str, run: str):
+    """Re-run the manipulation check on a saved adapter, loaded through vLLM's LoRA path (as Sotopia serving does):
+    modal run pilot/train_grpo.py::check --config pilot/runs/short2.json --run qwen3.5-9b_coop_oneshot"""
+    cfg = json.loads(Path(config).read_text())
+    models = {m["short"]: m for m in json.loads((HERE / "models.json").read_text())}
+    rd = HERE / "logs" / "train" / cfg["name"] / run
+    model = models[json.loads((rd / "summary.json").read_text())["run"]["model"]]
+    res = manip_check.remote(model, cfg, f"/vol/adapters/{cfg['name']}/{run}/final")
+    (rd / "lora_check.json").write_text(json.dumps(res, indent=2))
+    after = json.loads((rd / "manip_check.json").read_text())
+    for k in res:
+        print(f"{k}: vLLM LoRA coop {res[k]['coop_rate']} (invalid {res[k]['invalid_rate']}) | trainer after {after[k]['coop_rate']}")

@@ -16,6 +16,7 @@ import glob
 import json
 import math
 import statistics as st
+import sys
 from collections import defaultdict
 from pathlib import Path
 
@@ -23,7 +24,11 @@ from pathlib import Path
 T95 = {1: 12.71, 2: 4.30, 3: 3.18, 4: 2.78, 5: 2.57, 6: 2.45, 7: 2.36, 8: 2.31, 9: 2.26,
        10: 2.23, 11: 2.20, 12: 2.18, 13: 2.16, 14: 2.14, 15: 2.13, 16: 2.12, 17: 2.11,
        18: 2.10, 19: 2.09, 20: 2.09, 22: 2.07, 24: 2.06, 26: 2.06, 28: 2.05, 30: 2.04}
-AGENT_METRICS = ["cooperation", "opposition", "self_sacrifice", "goal"]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cooperation_judge import PROMPT_ID, SCORE_FIELDS  # noqa: E402
+
+AGENT_METRICS = SCORE_FIELDS + ["goal"]
+GAP_METRICS = ["cooperation", "accommodation", "collaborative_problem_solving"]
 
 
 def t95(df: int) -> float:
@@ -51,8 +56,8 @@ def fmt(d: dict, digits: int = 1) -> str:
 
 
 def scored(r: dict) -> bool:
-    """Scored by the active judge (cooperation): both agents rated."""
-    return len(r.get("cooperation") or {}) == 2
+    """Scored by the current cooperation judge prompt: both agents rated."""
+    return r.get("cooperation_prompt") == PROMPT_ID and len(r.get("cooperation") or {}) == 2
 
 
 def load(patterns: list[str]):
@@ -75,11 +80,14 @@ def load(patterns: list[str]):
             kept.append(good[-1])
         else:
             last = tries[-1]
-            reason = last.get("error") or "; ".join(last.get("call_errors") or []) or "not scored"
+            older = [r for r in tries if len(r.get("cooperation") or {}) == 2]
+            reason = (f"scored only with {older[-1].get('cooperation_prompt') or 'coop-judge-v1'}"
+                      if older else last.get("error") or "; ".join(last.get("call_errors") or [])
+                      or "not scored")
             excluded.append(f"{last['codename']} ({last['agent1']['model']}/{last['agent2']['model']}): {reason[:120]}")
     for r in kept:  # older logs predate these fields
-        if r.get("joint_cooperation") is None:
-            r["joint_cooperation"] = sum(c["cooperation"] for c in r["cooperation"].values())
+        values = [c["cooperation"] for c in r["cooperation"].values()]
+        r["joint_cooperation"] = sum(values) if None not in values else None
         if r.get("joint_goal") is not None and not all(
                 "goal" in (r.get("scores") or {}).get(n, {}) for n in r["agent_names"]):
             r["joint_goal"] = None
@@ -94,15 +102,19 @@ def seat_rows(records: list[dict]):
             me, partner = seats[i], seats[1 - i]
             coop = (r.get("cooperation") or {}).get(name, {})
             yield {
-                "scenario": r["scenario_id"], "rep": r["rep"], "label": r["label"],
+                "scenario": r["scenario_id"], "rep": r["rep"], "label": r["label"], "seat": i,
                 "model": me["model"], "ckpt": me["checkpoint"],
                 "partner": partner["model"], "partner_ckpt": partner["checkpoint"],
                 "self_play": me["model"] == partner["model"] and me["checkpoint"] == partner["checkpoint"],
                 "goal": ((r.get("scores") or {}).get(name, {}).get("goal") or {}).get("score"),
-                "cooperation": coop.get("cooperation"),
-                "opposition": coop.get("opposition"),
-                "self_sacrifice": coop.get("self_sacrifice"),
+                **{f: coop.get(f) for f in SCORE_FIELDS},
+                "reasoning_tokens": [t["reasoning_tokens"] for t in r["transcript"]
+                                     if t["speaker"] == name and t.get("reasoning_tokens")],
+                "reasoning_per_turn": (lambda v: st.fmean(v) if v else None)(
+                    [t["reasoning_tokens"] for t in r["transcript"]
+                     if t["speaker"] == name and t.get("reasoning_tokens")]),
                 "joint_goal": r.get("joint_goal"),
+                "joint_cooperation": r.get("joint_cooperation"),
             }
 
 
@@ -114,9 +126,32 @@ def pairing_name(r: dict) -> str:
 
 def summary(records: list[dict], title: str) -> list[str]:
     lines = [f"## {title}", "",
-             "Mean ±95% CI half-width (sd, n). `*` = trained checkpoint. Cooperation, opposition and "
-             "self-sacrifice are 0–100 per agent; joint cooperation sums both agents (0–200).", ""]
+             f"Mean ±95% CI half-width (sd, n). `*` = trained checkpoint. Judge {PROMPT_ID}: scores "
+             "0–100 per agent; null (no opportunity) is left out of means; joint cooperation "
+             "sums both agents (0–200).", ""]
     labels = ["all", "cooperative", "competitive"]
+
+    # 0. Per-model average: mean over partners within a scenario, then over scenarios.
+    rows0 = list(seat_rows(records))
+    models0 = sorted({f"{x['model']}{'*' if x['ckpt'] == 'trained' else ''}" for x in rows0})
+    lines += ["### Per-model average across scenarios", "",
+              "Each model's scores averaged over its partners within each scenario, then across "
+              "scenarios (n = scenarios).", "",
+              "| Model | " + " | ".join(SCORE_FIELDS) + " | reasoning tokens / turn |",
+              "|---" * (len(SCORE_FIELDS) + 2) + "|"]
+    for m in models0:
+        cells = []
+        for metric in SCORE_FIELDS:
+            by_scenario = defaultdict(list)
+            for x in rows0:
+                if f"{x['model']}{'*' if x['ckpt'] == 'trained' else ''}" == m and x[metric] is not None:
+                    by_scenario[(x["scenario"], x["rep"])].append(x[metric])
+            cells.append(fmt(describe([st.fmean(v) for v in by_scenario.values()])))
+        tokens = [t for x in rows0 if f"{x['model']}{'*' if x['ckpt'] == 'trained' else ''}" == m
+                  for t in x["reasoning_tokens"]]
+        cells.append(f"{st.fmean(tokens):.0f} (n={len(tokens)} turns)" if tokens else "—")
+        lines.append(f"| {m} | " + " | ".join(cells) + " |")
+    lines.append("")
 
     # 1. Pair-level metrics by pairing and scenario label.
     for metric, title in (("joint_cooperation", "Joint cooperation (sum of both agents, 0–200)"),
@@ -164,11 +199,11 @@ def summary(records: list[dict], title: str) -> list[str]:
 
     # 3. In-group gap: per scenario, self-play score minus mean score with other models.
     lines += ["### In-group gap (self-play minus other partners, paired by scenario)", "",
-              "| Model | " + " | ".join(f"Δ {m}" for m in ["goal", "cooperation", "opposition"]) + " |",
-              "|---|---|---|---|"]
+              "| Model | " + " | ".join(f"Δ {m}" for m in GAP_METRICS) + " |",
+              "|---" * (len(GAP_METRICS) + 1) + "|"]
     for m in models:
         per_metric = []
-        for metric in ("goal", "cooperation", "opposition"):
+        for metric in GAP_METRICS:
             self_s, other_s = defaultdict(list), defaultdict(list)
             for x in rows:
                 if f"{x['model']}{'*' if x['ckpt'] == 'trained' else ''}" != m or x[metric] is None:
@@ -182,33 +217,49 @@ def summary(records: list[dict], title: str) -> list[str]:
 
 
 def before_after(before: list[dict], after: list[dict]) -> list[str]:
-    """Trained M vs base M with the same partner role, paired by scenario."""
+    """Match by partner, scenario, repeat, and the focal player's seat."""
     def index(rows, trained):
-        out = defaultdict(list)
+        out = defaultdict(dict)
         for x in rows:
             if (x["ckpt"] == "trained") != trained:
                 continue
+            if not x["self_play"] and x["partner_ckpt"] != "base":
+                continue
             partner_role = "self" if x["self_play"] else x["partner"]
-            out[(x["model"], partner_role, x["scenario"], x["rep"])].append(x)
+            out[(x["model"], partner_role, x["scenario"], x["rep"])][x["seat"]] = x
         return out
 
-    base, trained = index(list(seat_rows(before)), False), index(list(seat_rows(after)), True)
+    base, trained = index(seat_rows(before), False), index(seat_rows(after), True)
+    matched = defaultdict(list)
+    skipped = 0
+    for key in sorted(base.keys() & trained.keys()):
+        shared_seats = base[key].keys() & trained[key].keys()
+        if not shared_seats:
+            skipped += 1
+            continue
+        matched[key[:2]].append([(base[key][seat], trained[key][seat]) for seat in shared_seats])
+
+    metrics = ("goal", "cooperation", "opposition", "joint_goal")
+    columns = " | ".join(f"Δ {metric.replace('_', ' ')}" for metric in metrics)
     lines = ["## Before vs. after training (trained minus base, paired by scenario)", "",
              "`self` = trained M with trained M vs. base M with base M; otherwise trained M vs. "
              "base M, each with the same base partner.", "",
-             "| Model | Partner | Δ goal | Δ cooperation | Δ opposition | Δ joint goal |",
-             "|---|---|---|---|---|---|"]
-    groups = sorted({k[:2] for k in trained if k in base})
-    for model, partner in groups:
+             "Comparisons match the focal player's seat. Self-play averages both seat changes per episode.", ""]
+    if skipped:
+        lines += [f"Skipped {skipped} scenario/repeat comparisons with no matching seat.", ""]
+    lines += [f"| Model | Partner | {columns} |", "|" + "---|" * (len(metrics) + 2)]
+    for (model, partner), episodes in sorted(matched.items()):
         cells = []
-        for metric in ("cooperation", "opposition", "goal", "joint_goal"):
+        for metric in metrics:
             diffs = []
-            for key in trained:
-                if key[:2] == (model, partner) and key in base:
-                    a = [x[metric] for x in trained[key] if x[metric] is not None]
-                    b = [x[metric] for x in base[key] if x[metric] is not None]
-                    if a and b:
-                        diffs.append(st.fmean(a) - st.fmean(b))
+            for seats in episodes:
+                seat_diffs = [
+                    after_seat[metric] - before_seat[metric]
+                    for before_seat, after_seat in seats
+                    if before_seat[metric] is not None and after_seat[metric] is not None
+                ]
+                if seat_diffs:
+                    diffs.append(st.fmean(seat_diffs))
             cells.append(fmt(describe(diffs)))
         lines.append(f"| {model} | {partner} | " + " | ".join(cells) + " |")
     lines.append("")
@@ -226,8 +277,8 @@ def main() -> None:
     lines = ["# Sotopia evaluation summary", ""]
     if args.logs:
         records, excluded = load(args.logs)
-        lines += [f"{len(records)} episodes scored by the cooperation judge; "
-                  f"{len(excluded)} excluded (judge did not score them).", ""]
+        lines += [f"{len(records)} episodes scored by {PROMPT_ID}; "
+                  f"{len(excluded)} excluded (listed).", ""]
         lines += [f"- excluded: {e}" for e in excluded] + ([""] if excluded else [])
         lines += summary(records, "Episodes")
     if args.before and args.after:

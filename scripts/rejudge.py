@@ -61,8 +61,16 @@ async def rejudge(record: dict, env: dict, judge_name: str, judge: str) -> dict:
                                           record["transcript"], target=n, partner=names[1 - i])
             for i, n in enumerate(names)], return_exceptions=True)
         coop = {n: r for n, r in zip(names, results) if not isinstance(r, Exception)}
-        out.update({"cooperation": coop, "judge_complete": len(coop) == 2,
-                    "errors": [f"{type(r).__name__}: {r}"[:200] for r in results if isinstance(r, Exception)]})
+        # A full episode record with the new judgment, so analyze_sotopia.py can read it.
+        keep = ("phase", "codename", "label", "agent_names", "transcript", "termination",
+                "agent_backend", "started_at", "seconds")
+        values = [c["cooperation"] for c in coop.values()]
+        out.update({k: record.get(k) for k in keep})
+        out.update({"cooperation": coop, "cooperation_prompt": cooperation_judge.PROMPT_ID,
+                    "judges": ["cooperation"], "judge_complete": len(coop) == 2,
+                    "joint_cooperation": sum(values) if len(coop) == 2 and None not in values else None,
+                    "rejudged_from": record.get("cooperation_prompt") or "coop-judge-v1",
+                    "call_errors": [f"{type(r).__name__}: {r}"[:200] for r in results if isinstance(r, Exception)]})
     out["judge_calls"] = [{k: v for k, v in c.items() if k != "raw"} for c in ledger]
     out["cost_usd"] = round(sum(c.get("cost") or 0 for c in ledger), 6)
     return out
@@ -75,7 +83,8 @@ async def main() -> None:
     parser.add_argument("--failed", action="store_true", help="only episodes without a complete score")
     parser.add_argument("--sample", type=int, help="random sample of N scored episodes (consistency check)")
     parser.add_argument("--budget", type=float, required=True, help="USD cap; stops before exceeding it")
-    parser.add_argument("--per-episode", type=float, default=0.03, help="cost estimate used for the cap")
+    parser.add_argument("--per-episode", type=float, default=0.05, help="cost estimate used for the cap")
+    parser.add_argument("--out", help="output JSONL (default <log>.rejudge.jsonl)")
     args = parser.parse_args()
 
     load_env_file()
@@ -97,7 +106,7 @@ async def main() -> None:
     if len(chosen) > affordable:
         print(f"Budget ${args.budget:.2f} covers {affordable} of {len(chosen)} episodes; running those.")
         chosen = chosen[:affordable]
-    out_path = Path(args.log).with_suffix(".rejudge.jsonl")
+    out_path = Path(args.out) if args.out else Path(args.log).with_suffix(".rejudge.jsonl")
     spent = 0.0
     for record in chosen:
         if spent + args.per_episode > args.budget:

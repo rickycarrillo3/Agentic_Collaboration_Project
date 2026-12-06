@@ -5,13 +5,21 @@ policy_models:  # priority order; drop from the end if time runs short
   - short_name: qwen
     hf_repo: Qwen/Qwen3.5-9B
     openrouter: qwen/qwen3.5-9b
-    openrouter_extra_body: {reasoning: {enabled: false, exclude: true}}
+    # Thinking OFF: the adapter was trained with enable_thinking false (USING_TRAINED_MODELS.md),
+    # and thinking made episodes slow. For the later base-vs-trained chain-of-thought study set
+    # thinking: true, max_tokens: 8192, enable_thinking: true, reasoning enabled, and
+    # vllm_args: [--reasoning-parser, qwen3].
+    thinking: false
+    openrouter_extra_body: {reasoning: {enabled: false}}
     vllm_extra_body: {chat_template_kwargs: {enable_thinking: false}}
+    gpu_share_weight: 2  # in every comparison episode: double memory share on a shared GPU
+    adapter: /vol/adapters/short2/qwen3.5-9b_coop_oneshot/final  # GRPO coop one-shot PD, 13 steps (team run short2)
   - short_name: olmo
     hf_repo: allenai/Olmo-3-7B-Instruct
+    adapter: /vol/adapters/short2/olmo3-7b_coop_oneshot/final  # team run short2
     openrouter: null  # not on OpenRouter: Modal vLLM only
   - short_name: ministral
-    hf_repo: mistralai/Ministral-3-8B-Instruct-2512
+    hf_repo: mistralai/Ministral-3-8B-Instruct-2512-BF16  # BF16 variant, as in pilot/models.json
     openrouter: mistralai/ministral-8b-2512
   - short_name: llama
     hf_repo: meta-llama/Llama-3.1-8B-Instruct
@@ -19,6 +27,18 @@ policy_models:  # priority order; drop from the end if time runs short
   - short_name: granite
     hf_repo: ibm-granite/granite-3.3-8b-instruct
     openrouter: null  # not on OpenRouter: Modal vLLM only
+  # Not part of the study: tiny Qwen3.5 for cheap vLLM code checks (as pilot/models.json "smoke").
+  # Two names on one server: thinking on and off.
+  - short_name: smoke_a
+    hf_repo: Qwen/Qwen3.5-0.8B
+    thinking: true
+    max_tokens: 4096
+    vllm_extra_body: {chat_template_kwargs: {enable_thinking: true}}
+    vllm_args: [--reasoning-parser, qwen3]
+  - short_name: smoke_b
+    hf_repo: Qwen/Qwen3.5-0.8B
+    vllm_extra_body: {chat_template_kwargs: {enable_thinking: false}}
+    vllm_args: [--reasoning-parser, qwen3]
 
 # Where agents run. "openrouter" is for pipeline shakedown only: PLAN.md requires
 # base and trained checkpoints on the same Modal vLLM stack for real numbers.
@@ -46,6 +66,7 @@ judge:
 sotopia:
   scenarios: logs/scenarios.json
   episodes_per_scenario: 1  # per pairing; seats alternate across scenarios and repeats
+  self_play: false  # each model against every OTHER model: 10 pairs for 5 models
   max_turns: 20
   agent_temperature: 0.7
   agent_max_tokens: 512

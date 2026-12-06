@@ -60,8 +60,12 @@ OpenRouter charge for six agent calls and one judge call was $0.011796295.
 - Two judges, both Sonnet 5.5 pinned to the Anthropic/Bedrock providers. The
   "Claude Platform on AWS" provider content-filtered benign prompts.
   1. Sotopia-Eval: 7 dimensions, reasoning then score. Goal gives joint goal completion.
-  2. `scripts/cooperation_judge_prompt.txt` (Richard's prompt, `coop-judge-v1`): run once
-     per agent; records cooperation, self-sacrifice and opposition (0–100) with evidence.
+  2. `scripts/cooperation_judge_prompt_v2.txt` (Richard's prompt, `coop-judge-v2`, the
+     active judge): run once per agent. It records alignment, opportunity, evidence by
+     category and an explanation, then scores 0–100 or null for cooperation, partner
+     understanding, accommodation, collaborative problem solving and costly cooperation.
+     v1 (cooperation, self-sacrifice, opposition) is kept for provenance. The analysis
+     never mixes versions; `scripts/rejudge.py --judge cooperation` re-scores old transcripts.
 - `scripts/analyze_sotopia.py` writes mean ±95% CI (sd, n) by pairing and label,
   an agent-by-partner matrix, the in-group gap, and before/after. Comparisons pair by
   scenario first. `scripts/render_episodes.py` writes readable transcripts.

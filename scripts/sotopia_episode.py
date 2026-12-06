@@ -87,6 +87,12 @@ async def _routed_acompletion(**kwargs):
         })
         if route and route.get("keep_raw") and response.choices:
             ledger[-1]["raw"] = response.choices[0].message.content
+        if route and route.get("capture_reasoning") and response.choices:
+            message = response.choices[0].message
+            details = getattr(usage, "completion_tokens_details", None)
+            ledger[-1]["reasoning"] = (getattr(message, "reasoning_content", None)
+                                       or (getattr(message, "model_extra", None) or {}).get("reasoning"))
+            ledger[-1]["reasoning_tokens"] = getattr(details, "reasoning_tokens", None)
     return response
 
 
@@ -228,9 +234,18 @@ async def run_episode(env: dict, seat_models: list[str], judge: str, max_turns: 
     transcript = []
     done = False
     while not done:
-        actions = {}
+        actions, thoughts = {}, {}
         for name in names:
+            before = len(ledger)
             actions[name] = await agents[name].aact(observations[name])
+            # Hidden reasoning behind this action (thinking models only). Kept for
+            # analysis; never shown to the partner or the judge.
+            calls = [c for c in ledger[before:] if "reasoning" in c]
+            if calls:
+                thoughts[name] = {
+                    "reasoning": "\n\n".join(c["reasoning"] or "" for c in calls),
+                    "reasoning_tokens": sum(c.get("reasoning_tokens") or 0 for c in calls),
+                }
         for name in names:
             if actions[name].action_type != "none":
                 transcript.append({
@@ -238,6 +253,7 @@ async def run_episode(env: dict, seat_models: list[str], judge: str, max_turns: 
                     "speaker": name,
                     "type": actions[name].action_type,
                     "text": actions[name].argument,
+                    **thoughts.get(name, {}),
                 })
         observations, _, terminated, _, info = await sotopia_env.astep(actions)
         done = all(terminated.values())
@@ -280,7 +296,9 @@ async def run_episode(env: dict, seat_models: list[str], judge: str, max_turns: 
         "joint_goal": (sum(scores[name]["goal"]["score"] for name in names)
                        if complete and sotopia_eval else None),
         "joint_cooperation": (sum(cooperation[name]["cooperation"] for name in names)
-                              if complete and cooperation_judge else None),
+                              if complete and cooperation_judge
+                              and all(cooperation[n]["cooperation"] is not None for n in names)
+                              else None),
         "judges": [j for j, on in (("sotopia_eval", sotopia_eval), ("cooperation", cooperation_judge)) if on],
         "judge_complete": complete,
         "calls": len(ledger),

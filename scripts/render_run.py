@@ -4,6 +4,9 @@ import json
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cooperation_judge import render_markdown  # noqa: E402
+
 
 def render(run_dir: Path) -> str:
     episode = json.loads((run_dir / "episode.json").read_text(encoding="utf-8"))
@@ -39,15 +42,7 @@ def render(run_dir: Path) -> str:
         coop = json.loads(coop_path.read_text(encoding="utf-8"))
         lines += [f"## Cooperation judge — {coop['judge_model']}, prompt {coop['prompt']}", ""]
         for name, c in coop["ratings"].items():
-            lines += [f"### {name}", "", f"- *Goal required helping?* {c['goal_required_helping']}",
-                      f"- *Partner's apparent needs:* {c['partner_apparent_needs']}"]
-            for kind in ("helped", "conceded", "opposed"):
-                items = c["evidence"][kind]
-                lines.append(f"- *{kind.capitalize()}:* " + ("; ".join(items) if items else "none"))
-            for con in c["concessions"]:
-                lines.append(f"- *Concession, turn {con['turn']} — {con['label']}:* {con['explanation']}")
-            lines += ["", f"**Cooperation {c['cooperation']} · Self-sacrifice {c['self_sacrifice']} · "
-                          f"Opposition {c['opposition']}** (0–100, confidence {c['confidence']})", ""]
+            lines += [f"### {name}", ""] + render_markdown(c) + [""]
     return "\n".join(lines) + "\n"
 
 

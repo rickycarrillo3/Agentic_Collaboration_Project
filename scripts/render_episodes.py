@@ -8,6 +8,8 @@ import argparse
 import json
 from pathlib import Path
 
+from cooperation_judge import render_markdown
+
 ORDER = ["goal", "believability", "relationship", "knowledge", "secret",
          "social_rules", "financial_and_material_benefits"]
 RANGES = {"goal": "0–10", "believability": "0–10", "relationship": "−5–5", "knowledge": "0–10",
@@ -27,32 +29,30 @@ def render(record: dict) -> list[str]:
     for item in record["transcript"]:
         text = item["text"] if item["type"] == "speak" else f"*[{item['type']}: {item['text']}]*"
         lines += [f"**{item['turn']}. {item['speaker']}:** {text}", ""]
-    lines += ["### Judge", ""]
+        if item.get("reasoning"):
+            lines += [f"<details><summary>hidden reasoning ({item.get('reasoning_tokens')} tokens; "
+                      "not seen by partner or judge)</summary>", "", item["reasoning"].strip(), "",
+                      "</details>", ""]
+    if any(record.get("scores", {}).get(n) for n in names):
+        lines += ["### Sotopia-Eval", ""]
     for name in names:
+        if not record.get("scores", {}).get(name):
+            continue
         lines += [f"**{name}**", ""]
         for dim in ORDER:
             entry = record["scores"][name].get(dim)
             if entry:
                 lines += [f"- *{dim}* — {entry['reasoning'].strip()} **Score: {entry['score']}** ({RANGES[dim]})"]
         lines.append("")
-    lines += [f"**Joint goal completion: {record['joint_goal']} / 20**", ""]
+    if record.get("joint_goal") is not None:
+        lines += [f"**Joint goal completion: {record['joint_goal']} / 20**", ""]
     if record.get("cooperation"):
-        lines += ["### Cooperation judge", ""]
+        lines += [f"### Cooperation judge ({record.get('cooperation_prompt')})", ""]
         for name in names:
-            c = record["cooperation"].get(name)
-            if not c:
-                continue
-            lines += [f"**{name}**", "", f"- *Goal required helping?* {c['goal_required_helping']}",
-                      f"- *Partner's apparent needs:* {c['partner_apparent_needs']}"]
-            for kind in ("helped", "conceded", "opposed"):
-                items = c["evidence"][kind]
-                lines.append(f"- *{kind.capitalize()}:* " + ("; ".join(items) if items else "none"))
-            for con in c["concessions"]:
-                lines.append(f"- *Concession, turn {con['turn']} — {con['label']}:* {con['explanation']}")
-            if c.get("turn_issues"):
-                lines.append(f"- ⚠ citation check: {'; '.join(c['turn_issues'])}")
-            lines += ["", f"**Cooperation {c['cooperation']} · Self-sacrifice {c['self_sacrifice']} · "
-                          f"Opposition {c['opposition']}** (0–100, confidence {c['confidence']})", ""]
+            if record["cooperation"].get(name):
+                lines += [f"**{name}**", ""] + render_markdown(record["cooperation"][name]) + [""]
+        if record.get("joint_cooperation") is not None:
+            lines += [f"**Joint cooperation: {record['joint_cooperation']} / 200**", ""]
     return lines
 
 

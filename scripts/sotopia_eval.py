@@ -34,17 +34,25 @@ def load_env_file():
                 os.environ.setdefault(key.strip(), value.strip().strip("'\""))
 
 
-def pairings(models: list[str], phase: str, row: str | None):
-    """(seat model, checkpoint) pairs per PLAN.md."""
+def pairings(models: list[str], phase: str, row: str | None, self_play: bool = False):
+    """(seat model, checkpoint) pairs.
+
+    baseline: each model against every other model (10 unordered pairs for 5 models);
+      with --row, only pairs that include a row model, plus row-vs-itself so the trained
+      row has a matching "before" partner.
+    trained: each row model's adapter against every model's base, its own base included.
+    self_play adds each model with a copy of itself."""
+    rows = row.split(",") if row else []
     if phase == "baseline":
-        pairs = [((m, "base"), (m, "base")) for m in models]
-        pairs += [((a, "base"), (b, "base")) for a, b in itertools.combinations(models, 2)]
+        pairs = [((m, "base"), (m, "base")) for m in models if self_play or m in rows]
+        pairs += [((a, "base"), (b, "base")) for a, b in itertools.combinations(models, 2)
+                  if not rows or a in rows or b in rows]
     else:
-        rows = [row] if row else models
         pairs = []
-        for m in rows:
-            pairs.append(((m, "trained"), (m, "trained")))
-            pairs += [((m, "trained"), (other, "base")) for other in models if other != m]
+        for m in rows or models:
+            if self_play:
+                pairs.append(((m, "trained"), (m, "trained")))
+            pairs += [((m, "trained"), (other, "base")) for other in models]
     return pairs
 
 
@@ -61,18 +69,21 @@ def endpoint(config: dict, short_name: str, checkpoint: str) -> dict:
             "extra_body": {**(spec.get("openrouter_extra_body") or {}),
                            "provider": {"require_parameters": True}},
             "temperature": settings["agent_temperature"],
-            "max_tokens": settings["agent_max_tokens"],
+            "max_tokens": spec.get("max_tokens", settings["agent_max_tokens"]),
+            "capture_reasoning": bool(spec.get("thinking")),
         }
     vllm = config["vllm"]
     if short_name not in vllm["base_urls"]:
         raise SystemExit(f"No vLLM base_url for {short_name} in config.yaml.")
     return {
         "model": spec["hf_repo"] if checkpoint == "base" else vllm["trained_model_name"],
+        "adapter": spec.get("adapter") if checkpoint == "trained" else None,
         "base_url": vllm["base_urls"][short_name],
         "api_key_env": vllm.get("api_key_env") if os.environ.get(vllm.get("api_key_env", "")) else None,
         "extra_body": spec.get("vllm_extra_body") or {},
         "temperature": settings["agent_temperature"],
-        "max_tokens": settings["agent_max_tokens"],
+        "max_tokens": spec.get("max_tokens", settings["agent_max_tokens"]),
+        "capture_reasoning": bool(spec.get("thinking")),
     }
 
 
@@ -101,8 +112,9 @@ async def main() -> None:
     parser.add_argument("--phase", choices=["baseline", "trained"], required=True)
     parser.add_argument("--log", help="JSONL log (default per PLAN.md naming)")
     parser.add_argument("--models", help="comma-separated short names (default: all in config)")
-    parser.add_argument("--row", help="trained phase: only this model's rows")
+    parser.add_argument("--row", help="comma-separated row models: trained phase evaluates their adapters; baseline keeps only their pairs")
     parser.add_argument("--limit", type=int, help="only the first N scenarios (smoke tests)")
+    parser.add_argument("--scenarios", help="comma-separated codenames to run (quick tests)")
     parser.add_argument("--config", default=str(ROOT / "config.yaml"))
     parser.add_argument("--budget", type=float, help="USD cap for this run (default: config budget_usd)")
     parser.add_argument("--dry-run", action="store_true", help="print the plan and cost estimate; call nothing")
@@ -111,12 +123,20 @@ async def main() -> None:
     load_env_file()
     config = yaml.safe_load(Path(args.config).read_text())
     settings = config["sotopia"]
-    models = args.models.split(",") if args.models else [m["short_name"] for m in config["policy_models"]]
+    configured_models = [spec["short_name"] for spec in config["policy_models"]]
+    model_order = {model: index for index, model in enumerate(configured_models)}
+    models = args.models.split(",") if args.models else configured_models
+    pairs = pairings(models, args.phase, args.row, settings.get('self_play', False))
     scenarios = json.loads((ROOT / settings["scenarios"]).read_text())["scenarios"]
+    if args.scenarios:
+        wanted = args.scenarios.split(",")
+        scenarios = [s for s in scenarios if s["codename"] in wanted]
+        if len(scenarios) != len(wanted):
+            raise SystemExit(f"Unknown scenario codenames in {wanted}")
     if args.limit:
         scenarios = scenarios[: args.limit]
     default_log = ("logs/sotopia_baseline.jsonl" if args.phase == "baseline"
-                   else f"logs/sotopia_trained_{args.row or 'all'}.jsonl")
+                   else f"logs/sotopia_trained_{(args.row or 'all').replace(',', '_')}.jsonl")
     log_path = ROOT / (args.log or default_log)
     log_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -124,12 +144,14 @@ async def main() -> None:
 
     judge_name = sotopia_episode.register({**config["judge"], "keep_raw": True})
     names = {}
-    for model, checkpoint in {seat for pair in pairings(models, args.phase, args.row) for seat in pair}:
+    for model, checkpoint in {seat for pair in pairs for seat in pair}:
         names[(model, checkpoint)] = (endpoint(config, model, checkpoint),)
         names[(model, checkpoint)] += (sotopia_episode.register(names[(model, checkpoint)][0]),)
 
     jobs = []
-    for pair_index, (seat_a, seat_b) in enumerate(pairings(models, args.phase, args.row)):
+    for pair in pairs:
+        # Start from the same model order across phases and CLI selections.
+        seat_a, seat_b = sorted(pair, key=lambda seat: model_order[seat[0]])
         for scenario_index, scenario in enumerate(scenarios):
             for rep in range(settings["episodes_per_scenario"]):
                 # Alternate which model plays the scenario's first character.
@@ -181,8 +203,10 @@ async def main() -> None:
                 "codename": scenario["codename"],
                 "label": scenario["label"],
                 "rep": job["rep"],
-                "agent1": {**job["agent1"], "endpoint": seats[0][0]["model"]},
-                "agent2": {**job["agent2"], "endpoint": seats[1][0]["model"]},
+                "agent1": {**job["agent1"], "endpoint": seats[0][0]["model"],
+                           "adapter": seats[0][0].get("adapter")},
+                "agent2": {**job["agent2"], "endpoint": seats[1][0]["model"],
+                           "adapter": seats[1][0].get("adapter")},
                 "agent_backend": config["agent_backend"],
                 "judge": config["judge"]["model"],
                 "started_at": datetime.now(timezone.utc).isoformat(),

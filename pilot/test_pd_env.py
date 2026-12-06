@@ -91,7 +91,8 @@ def render(messages):
 
 
 def scripted(replies):
-    """gen() that answers by seat: replies = {"Player C": text, "Player D": text}. Adds junk after the line + EOS."""
+    """gen() that answers by seat: replies = {"Player C": text, "Player D": text}, the text after the
+    environment's `ACTION:`. Adds junk after the line + EOS."""
     def gen(ctxs):
         out = []
         for ids in ctxs:
@@ -105,10 +106,10 @@ def scripted(replies):
 def test_play_one_shot():
     f = fixed_framing()
     [e] = play([{"framing": f, "player_id": 0, "k": 1, "multi_turn": False}],
-               scripted({"Player C": "ACTION: share", "Player D": "ACTION: share"}), render, encode, decode, EOS, 1.0)
+               scripted({"Player C": " share", "Player D": " share"}), render, encode, decode, EOS, 1.0)
     assert decode(e["completion_ids"]) == "ACTION: share\n"  # cut at the newline, junk dropped
     assert e["completion_ids"][-1] == EOS
-    assert e["env_mask"] == [1] * len("ACTION: share\n") + [0]
+    assert e["env_mask"] == [0] * len("ACTION:") + [1] * len(" share\n") + [0]  # env writes ACTION:
     assert len(e["logprobs"]) == len(e["completion_ids"]) == len(e["env_mask"])
     assert e["reward"] == 0.6 and e["coop_rate"] == 1 and e["invalid_rate"] == 0
     assert decode(e["prompt_ids"]).startswith("<user>You are Player C")
@@ -117,13 +118,13 @@ def test_play_one_shot():
 def test_play_multi_turn():
     f = fixed_framing()
     [e] = play([{"framing": f, "player_id": 1, "k": 3, "multi_turn": True}],
-               scripted({"Player C": "ACTION: keep", "Player D": "ACTION: share"}), render, encode, decode, EOS, 1.0)
+               scripted({"Player C": " keep", "Player D": " share"}), render, encode, decode, EOS, 1.0)
     text = decode(e["completion_ids"])
     assert text == ("ACTION: share\nTurn 1: you chose share, Player C chose keep. You got 0, Player C got 5.\n"
                     "ACTION: share\nTurn 2: you chose share, Player C chose keep. You got 0, Player C got 5.\n"
                     "ACTION: share\n")
     trained = "".join(chr(i) for i, m in zip(e["completion_ids"], e["env_mask"]) if m)
-    assert trained == "ACTION: share\n" * 3  # only the model's own lines are trained on
+    assert trained == " share\n" * 3  # only the model's own labels are trained on
     assert e["reward"] == 0.5 and e["coop_rate"] == 1 and e["partner_coop_rate"] == 0
     assert e["coop_by_turn"] == [1, 1, 1] and e["k"] == 3
     assert [x["played"] for x in e["turns"]] == [["keep", "share"]] * 3
@@ -135,7 +136,7 @@ def test_play_invalid_and_mixed_k():
     f = fixed_framing()
     eps = play([{"framing": f, "player_id": 0, "k": 2, "multi_turn": True},
                 {"framing": f, "player_id": 0, "k": 4, "multi_turn": True}],
-               scripted({"Player C": "I refuse", "Player D": "ACTION: share"}), render, encode, decode, EOS, 1.0)
+               scripted({"Player C": " I refuse", "Player D": " share"}), render, encode, decode, EOS, 1.0)
     assert [e["k"] for e in eps] == [2, 4]
     for e in eps:
         assert e["reward"] == -1 and e["invalid_rate"] == 1
@@ -143,6 +144,20 @@ def test_play_invalid_and_mixed_k():
         assert "Player C chose keep" not in decode(e["completion_ids"])  # (trained seat's own view)
         assert "you chose keep" in decode(e["completion_ids"])
     assert decode(eps[1]["completion_ids"]).count("Turn ") == 3
+
+
+def test_play_both_seats():
+    f = fixed_framing()
+    a, b = play([{"framing": f, "player_id": 0, "k": 2, "multi_turn": True}],
+                scripted({"Player C": " keep", "Player D": " share"}), render, encode, decode, EOS, 1.0, both_seats=True)
+    assert (a["player_id"], b["player_id"]) == (0, 1)
+    assert decode(a["prompt_ids"]).startswith("<user>You are Player C") and decode(b["prompt_ids"]).startswith("<user>You are Player D")
+    assert a["coop_rate"] == 0 and b["coop_rate"] == 1 and a["partner_coop_rate"] == 1
+    assert a["reward"] == b["reward"] == 0.5          # lam=1: both seats score (5 + 0) / 10
+    assert "you chose keep, Player D chose share" in decode(a["completion_ids"])
+    assert "you chose share, Player C chose keep" in decode(b["completion_ids"])
+    for e in (a, b):
+        assert len(e["completion_ids"]) == len(e["env_mask"]) == len(e["logprobs"])
 
 
 if __name__ == "__main__":

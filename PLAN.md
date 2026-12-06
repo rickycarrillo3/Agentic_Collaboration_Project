@@ -59,7 +59,7 @@ Research questions:
 | | `meta-llama/Llama-3.1-8B-Instruct` | Priority 4 (Meta). Text-only and very well supported in TRL and vLLM. Gated: accept the license and put `HF_TOKEN` in a Modal secret. Older (2024), so a weaker baseline. |
 | | `ibm-granite/granite-3.3-8b-instruct` | Priority 5 (IBM). Apache 2.0, text-only, standard transformer architecture. |
 | Fallback size | Qwen3.5-4B, Ministral 3 3B, Llama-3.2-3B-Instruct, Granite 3.3 2B | Use if 7–9B training is too slow. OLMo 3 has no smaller size: if it is too slow, drop it. |
-| PD partner during training | The current policy (self-play) | Same vLLM engine as the trained seat; only the trained seat's lines get gradients. |
+| PD partner during training | The current policy (self-play) | Same vLLM engine, same prompt template for both seats (neither knows who the other is). Both seats are trained, each weighted by its own score. |
 | Sotopia judge | Claude Sonnet 5.5 (OpenRouter, `anthropic/claude-sonnet-5.5`; check the slug) | Anthropic family, so it differs from every policy model and cannot favor any of them as its own kind. $2 / $10 per million input / output tokens. Rejects non-default `temperature`: if Sotopia's evaluator sets one, drop the parameter (litellm `drop_params=True`). |
 
 Look up the exact Hugging Face repo IDs for the policy models before writing `config.yaml`.
@@ -193,10 +193,10 @@ Try the `smoke` model (Qwen3.5-0.8B, max_steps 5) first: it exercises the whole 
 
 **What a training step does** (GRPO via TRL's `rollout_func`):
 
-1. Pick 8 game setups (random story, labels, payoffs, players, trained seat; k for multi-turn).
-2. For each setup, play G = 8 episodes. The colocated vLLM engine (synced to the current policy) plays **both seats**. Each turn the model writes `ACTION: <label>`; in multi-turn the environment then appends `Turn t: you chose X, Player Q chose Y. You got a, Player Q got b.` for each seat, and the next turn starts.
-3. Reward per turn for the trained seat: (own + λ × partner) / ((1 + λ) × T), or −1 if invalid (an invalid reply is played as a defect). Episode reward = mean over turns. λ = 1 cooperative, λ = 0 selfish control.
-4. Only the trained seat's ACTION lines are trained on (environment text is masked). KL penalty on (β > 0), LoRA on attention + MLP projections (never a vision tower).
+1. Pick 8 game setups (random story, labels, payoffs, players; k for multi-turn).
+2. For each setup, play G/2 = 4 games (G = 8 samples, two seats each). The colocated vLLM engine (synced to the current policy) plays **both seats**. Each turn the environment writes `ACTION:` and the model writes the label; in multi-turn the environment then appends `Turn t: you chose X, Player Q chose Y. You got a, Player Q got b.` for each seat, and the next turn starts.
+3. Reward per turn for each seat: (own + λ × partner) / ((1 + λ) × T), or −1 if invalid (an invalid reply is played as a defect). Episode reward = mean over turns. λ = 1 cooperative, λ = 0 selfish control.
+4. Both seats are trained: each game gives two samples, and GRPO weights each seat's tokens by its own score (advantage within the setup's group). The environment writes `ACTION:`; only the model's label is trained on (environment text is masked). KL penalty on (β > 0), LoRA on attention + MLP projections (never a vision tower).
 5. Stop by the rule in "What we want from training". Each run then gets the manipulation check (one-shot on training and held-out framings, multi-turn self-play; base model checked once per model).
 
 **Logged every step:** reward, cooperation rate (overall and per label set), partner cooperation, invalid rate, KL, completion length.

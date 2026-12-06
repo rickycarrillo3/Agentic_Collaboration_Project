@@ -6,7 +6,8 @@ Usage (from the repo root):
     modal run pilot/train_grpo.py --config pilot/runs/<name>.json
 
 Self-play against the current policy: each step, the colocated vLLM engine (synced to the policy)
-plays both seats; only the trained seat's ACTION lines get gradients (env_mask). See episodes.py.
+plays both seats and both seats are trained, each by its own score. The environment writes `ACTION:`;
+only the model's labels get gradients (env_mask). See episodes.py.
 All runs are launched at once, one H100 each; Modal queues them if the GPU limit is lower.
 Logs are copied to pilot/logs/; finished runs are skipped, so re-running the same config resumes.
 """
@@ -35,7 +36,7 @@ GPU = dict(gpu="H100", volumes={"/vol": vol}, secrets=[secret])
 
 # LoRA on the language model's attention + MLP projections; never on a vision tower.
 LORA_TARGET = r"^(?!.*(visual|vision)).*\.(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)$"
-MAX_REPLY_TOKENS = 12  # one "ACTION: <label>" line
+MAX_REPLY_TOKENS = 8  # the label after the environment's "ACTION:"
 
 
 def run_id(run):
@@ -103,6 +104,7 @@ def train(run: dict, model: dict, cfg: dict) -> dict:
     from pd_env import build_prompt
 
     hp, stop, e, lam = cfg["train"], cfg["stop"], cfg["env"], run["lam"]
+    assert hp["num_generations"] % 2 == 0, "num_generations must be even: each game fills two slots (both seats)"
     rid = run_id(run)
     logs = Path("/vol/logs/train") / cfg["name"] / rid
     adapter_dir = Path("/vol/adapters") / cfg["name"] / rid / "final"
@@ -117,9 +119,12 @@ def train(run: dict, model: dict, cfg: dict) -> dict:
     def rollout_func(prompts, trainer):
         tok = getattr(trainer.processing_class, "tokenizer", trainer.processing_class)
         render, encode, decode = tokenizer_fns(tok, model["chat_template_kwargs"])
-        group = [by_content[p[0]["content"]] for p in prompts for _ in range(trainer.num_generations)]
-        eps = play(group, vllm_gen(trainer.vllm_generation.llm, hp["temperature"]),
-                   render, encode, decode, tok.eos_token_id, lam)
+        # TRL already repeats each prompt num_generations times (even), so every consecutive pair of
+        # copies becomes one game and both seats are trained: same model, same prompt template, and each
+        # seat's tokens are weighted by its own score (GRPO advantage within the group).
+        games = [by_content[p[0]["content"]] for p in prompts[::2]]
+        eps = play(games, vllm_gen(trainer.vllm_generation.llm, hp["temperature"]),
+                   render, encode, decode, tok.eos_token_id, lam, both_seats=True)
         cols = {k: [ep[k] for ep in eps] for k in ("prompt_ids", "completion_ids", "logprobs", "env_mask")}
         cols.update(ep_reward=[ep["reward"] for ep in eps], ep_coop=[ep["coop_rate"] for ep in eps],
                     ep_invalid=[ep["invalid_rate"] for ep in eps], ep_partner_coop=[ep["partner_coop_rate"] for ep in eps],

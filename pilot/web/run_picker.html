@@ -21,6 +21,8 @@
   .tag.gated { background: #fff4e5; color: var(--warn); }
   input[type=number], input[type=text] { width: 110px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; font: inherit; }
   input[type=text] { width: 240px; }
+  tr.key td:first-child { font-weight: 600; }
+  tr.key td:first-child::before { content: "★ "; color: var(--accent); }
   input.changed { border-color: var(--accent); background: #f3f6ff; }
   button { font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
   button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
@@ -68,6 +70,9 @@
 
   <h2>Hyperparameters</h2>
   <div class="row"><button id="reset">Reset to suggested</button></div>
+  <p class="note">★ = the settings that matter most for whether a run learns, and how fast. Leave the rest at the suggestion.
+    Both seats of every game are the same model with the same prompt (neither knows who the other is), and both are trained,
+    each weighted by its own score.</p>
   <table id="params">
     <thead><tr><th>Setting</th><th>Value</th><th>Suggested</th><th>30-min run</th><th>Why</th></tr></thead>
     <tbody></tbody>
@@ -93,7 +98,7 @@ const PARAMS = [
   ["train", "lora_r", "LoRA rank", 16, 4, 64, 4, "The task is one short decision; rank 16 is plenty."],
   ["train", "lora_alpha", "LoRA alpha", 32, 4, 128, 4, "Usually 2 × rank."],
   ["train", "beta", "KL coefficient (β)", 0.04, 0, 0.5, 0.01, "PLAN.md keeps KL on. TRL's default is 0, so it is set explicitly."],
-  ["train", "num_generations", "Episodes per prompt (G)", 8, 2, 32, 1, "GRPO compares episodes within a group; 8 gives enough variance for an advantage."],
+  ["train", "num_generations", "Samples per setup (G)", 8, 2, 32, 2, "Must be even: G/2 games per setup, both seats trained = G samples. GRPO compares them; 8 gives enough spread for an advantage."],
   ["train", "per_device_train_batch_size", "Batch size (episodes)", 16, 1, 128, 1, "Episodes per forward pass."],
   ["train", "gradient_accumulation_steps", "Gradient accumulation", 4, 1, 32, 1, "16 × 4 = 64 episodes = 8 prompts per optimizer step."],
   ["train", "temperature", "Sampling temperature", 1.0, 0.1, 2, 0.05, "Exploration during training; the manipulation check uses the same value."],
@@ -113,6 +118,8 @@ const PARAMS = [
   ["est", "gpu_price", "H100 price ($/hr)", 4.0, 0.5, 20, 0.1, "Only for the cost estimate."],
 ];
 // "Results in 30 min" preset: overrides of the suggested values (others stay as suggested).
+// The settings that decide whether a run learns (starred in the table).
+const KEY = new Set(["learning_rate", "beta", "num_generations", "temperature", "max_steps", "coop_threshold", "max_minutes", "k_min", "k_max"]);
 const FAST = { max_steps: 60, save_steps: 20, patience: 10, max_minutes: 8, n_prompts: 600, n_oneshot: 50, n_multiturn: 10 };
 const COLS = [["oneshot", "coop"], ["oneshot", "selfish"], ["multiturn", "coop"], ["multiturn", "selfish"]];
 let MODELS = [];
@@ -124,6 +131,7 @@ function buildParams() {
   const tb = $("#params tbody");
   for (const [, key, label, sug, min, max, step, why] of PARAMS) {
     const tr = document.createElement("tr");
+    if (KEY.has(key)) tr.className = "key";
     tr.innerHTML = `<td>${label}</td>
       <td><input type="number" id="p_${key}" value="${sug}" min="${min}" max="${max}" step="${step}"></td>
       <td class="note">${sug}</td><td class="note">${key in FAST ? "<b>" + FAST[key] + "</b>" : "same"}</td>
@@ -185,8 +193,9 @@ function update() {
 
   if (!runs.length) add("bad", "No runs selected.");
   const per = t.per_device_train_batch_size * t.gradient_accumulation_steps;
+  if (t.num_generations % 2) add("bad", "Samples per setup (G) must be even: each game fills two slots, one per seat.");
   if (per % t.num_generations) add("bad", `Batch × accumulation (${per}) must be divisible by episodes per prompt (${t.num_generations}).`);
-  else add("ok", `${per} episodes per step = ${per / t.num_generations} prompts × ${t.num_generations} episodes.`);
+  else add("ok", `${per} samples per step = ${per / t.num_generations} setups × ${t.num_generations / 2} games × 2 seats.`);
   if (cfg.env.k_min > cfg.env.k_max) add("bad", "Multi-turn min turns is larger than max turns.");
   if (t.beta <= 0) add("warn", "KL is off (β = 0). PLAN.md keeps KL on.");
   if (t.max_steps * per / t.num_generations > cfg.env.n_prompts) add("warn", "Fewer prompts than max_steps × prompts per step: setups will repeat.");

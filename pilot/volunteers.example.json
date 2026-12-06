@@ -1,0 +1,7 @@
+{
+  "game": {"benefit": 5, "cost": 2, "failure_payoff": 0, "rounds": 3},
+  "players": [
+    {"name": "Qwen base", "model": "Qwen/Qwen3.5-9B", "base_url": "https://YOUR_VLLM_ENDPOINT/v1"},
+    {"name": "Qwen PD-trained", "model": "qwen-pd-coop", "base_url": "https://YOUR_VLLM_ENDPOINT/v1"}
+  ]
+}

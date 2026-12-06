@@ -6,3 +6,6 @@
 | olmo3-7b_coop_oneshot | converged | 19 | 1.9 | oneshot_train | 0.425 | 1.0 | 0.0 | 0.0 |
 | olmo3-7b_coop_oneshot | converged | 19 | 1.9 | oneshot_heldout | 0.075 | 0.95 | 0.0 | 0.0 |
 | olmo3-7b_coop_oneshot | converged | 19 | 1.9 | multiturn | 0.5208 | 0.7083 | 0.025 | 0.0312 |
+| ministral3-8b_coop_oneshot | converged | 10 | 2.3 | oneshot_train | 0.625 | 0.95 | 0.025 | 0.0 |
+| ministral3-8b_coop_oneshot | converged | 10 | 2.3 | oneshot_heldout | 0.85 | 0.975 | 0.025 | 0.0 |
+| ministral3-8b_coop_oneshot | converged | 10 | 2.3 | multiturn | 0.325 | 0.4979 | 0.3875 | 0.4396 |

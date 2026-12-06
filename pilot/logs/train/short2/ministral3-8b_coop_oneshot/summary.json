@@ -1,0 +1,23 @@
+{
+  "run_id": "ministral3-8b_coop_oneshot",
+  "run": {
+    "model": "ministral3-8b",
+    "condition": "coop",
+    "env": "oneshot",
+    "lam": 1.0
+  },
+  "hf_id": "mistralai/Ministral-3-8B-Instruct-2512-BF16",
+  "method": "grpo",
+  "stop_step": 10,
+  "stop_reason": "converged",
+  "minutes": 2.3,
+  "adapter": "/vol/adapters/short2/ministral3-8b_coop_oneshot/final",
+  "dropped_args": [],
+  "versions": {
+    "trl": "1.19.0",
+    "transformers": "5.22.2",
+    "vllm": "0.34.0",
+    "peft": "0.22.0",
+    "torch": "2.14.0"
+  }
+}

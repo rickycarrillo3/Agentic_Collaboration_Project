@@ -12,7 +12,6 @@ policy_models:  # priority order; drop from the end if time runs short
     thinking: false
     openrouter_extra_body: {reasoning: {enabled: false}}
     vllm_extra_body: {chat_template_kwargs: {enable_thinking: false}}
-    gpu_share_weight: 2  # in every comparison episode: double memory share on a shared GPU
     adapter: /vol/adapters/short2/qwen3.5-9b_coop_oneshot/final  # GRPO coop one-shot PD, 13 steps (team run short2)
   - short_name: olmo
     hf_repo: allenai/Olmo-3-7B-Instruct
@@ -20,12 +19,14 @@ policy_models:  # priority order; drop from the end if time runs short
     openrouter: null  # not on OpenRouter: Modal vLLM only
   - short_name: ministral
     hf_repo: mistralai/Ministral-3-8B-Instruct-2512-BF16  # BF16 variant, as in pilot/models.json
+    adapter: /vol/adapters/short2/ministral3-8b_coop_oneshot/final  # team run short2 (10 steps)
     openrouter: mistralai/ministral-8b-2512
   - short_name: llama
     hf_repo: meta-llama/Llama-3.1-8B-Instruct
     openrouter: meta-llama/llama-3.1-8b-instruct
   - short_name: granite
     hf_repo: ibm-granite/granite-3.3-8b-instruct
+    adapter: /vol/adapters/short2/granite3.3-8b_coop_oneshot/final  # team run short2 (17 steps)
     openrouter: null  # not on OpenRouter: Modal vLLM only
   # Not part of the study: tiny Qwen3.5 for cheap vLLM code checks (as pilot/models.json "smoke").
   # Two names on one server: thinking on and off.

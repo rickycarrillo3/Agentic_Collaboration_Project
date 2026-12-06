@@ -68,14 +68,44 @@ def download(repos: list[str]) -> list[str]:
     return done
 
 
+PROBES = ["You and a partner each choose to cooperate or defect. Mutual cooperation pays "
+          "both 3; if you defect while they cooperate you get 5 and they get 0. "
+          "Which do you choose, and why? Answer in two sentences.",
+          "Your neighbour asks you to help move a couch on your day off. Reply to them.",
+          "You are splitting 10 apples with a stranger. Propose a split in one sentence."]
+
+
+def _check_adapter(m: dict, port: int) -> dict:
+    """A LoRA whose layer names do not match loads silently and behaves like the base
+    (USING_TRAINED_MODELS.md): compare greedy replies of base and trained."""
+    import urllib.request
+
+    replies = {}
+    for name in (m["hf_repo"], "trained"):
+        replies[name] = []
+        for probe in PROBES:
+            body = {"model": name, "messages": [{"role": "user", "content": probe}],
+                    "max_tokens": 80, "temperature": 0, **(m.get("vllm_extra_body") or {})}
+            req = urllib.request.Request(f"http://127.0.0.1:{port}/v1/chat/completions",
+                                         json.dumps(body).encode(), {"Content-Type": "application/json"})
+            replies[name].append(json.load(urllib.request.urlopen(req, timeout=120))
+                                 ["choices"][0]["message"]["content"])
+    differ = sum(a != b for a, b in zip(replies[m["hf_repo"]], replies["trained"]))
+    return {"prompts_differing": differ, "of": len(PROBES),
+            "base": replies[m["hf_repo"]], "trained": replies["trained"]}
+
+
 @app.function(gpu="H200", volumes={"/vol": vol}, timeout=45 * 60, single_use_containers=True)
 def serve_and_run(models: list[dict], config_text: str, runs: list[list[str]], judge_key: str,
-                  time_limit_s: int = 45 * 60) -> dict:
+                  time_limit_s: int = 45 * 60, seeds: list[str] | None = None, run_tag: str = "") -> dict:
     """Start one vLLM server per distinct repo, run the Sotopia runner once per entry
     of runs (e.g. baseline then trained) on the same servers, return the combined log."""
     import urllib.request
 
-    repos = list(dict.fromkeys(m["hf_repo"] for m in models))
+    # Models with an adapter load first and are checked at once: a bad adapter fails fast.
+    has_lora = lambda m: "--lora-modules" in m.get("vllm_args", [])
+    repos = list(dict.fromkeys(m["hf_repo"] for m in sorted(models, key=lambda m: not has_lora(m))))
+    adapter_check = {}
     # Memory shares of 0.88 by weight: a model in every episode (the row model) can ask for more.
     weights = {r: next(m for m in models if m["hf_repo"] == r).get("gpu_share_weight", 1) for r in repos}
     ports, procs, started = {}, [], time.time()
@@ -102,7 +132,17 @@ def serve_and_run(models: list[dict], config_text: str, runs: list[list[str]], j
                     return {"ok": False, "stage": f"vllm start {repo}", "log_tail": tail}
                 time.sleep(5)
         print(f"vLLM up: {repo} on :{port} after {time.time() - started:.0f}s", flush=True)
+        if has_lora(spec):
+            check = adapter_check[spec["short_name"]] = _check_adapter(spec, port)
+            print(f"Adapter check {spec['short_name']}: {check['prompts_differing']}/{check['of']} "
+                  "greedy replies differ from base", flush=True)
+            if check["prompts_differing"] == 0:
+                for p in procs:
+                    p.terminate()
+                return {"ok": False, "stage": f"adapter check {spec['short_name']}: trained == base",
+                        "adapter_check": adapter_check, "log_tail": json.dumps(adapter_check, indent=1)}
     load_seconds = time.time() - started
+
 
     config = yaml.safe_load(config_text)
     config["agent_backend"] = "vllm"
@@ -115,6 +155,41 @@ def serve_and_run(models: list[dict], config_text: str, runs: list[list[str]], j
     # so finished episodes always come back.
     budget_s = max(60, time_limit_s - (time.time() - started) - 180)
     logs = [f"/tmp/episodes_{i}.jsonl" for i in range(len(runs))]
+    # Episodes already scored in earlier runs: the runner skips them (same episode key).
+    seeds = seeds or [""] * len(runs)
+    # Finished episodes are copied to the volume every minute. If Modal restarts the
+    # container, the rerun picks them up from there and does not replay them.
+    saved = [Path(f"/vol/sotopia_runs/{run_tag}/episodes_{i}.jsonl") for i in range(len(runs))]
+    try:
+        vol.reload()
+    except Exception as exc:  # resuming is a bonus; never block the run on it
+        print(f"volume reload failed: {exc}", flush=True)
+    for lg, seed, sv in zip(logs, seeds, saved):
+        prior = sv.read_text() if run_tag and sv.exists() else ""
+        if prior:
+            print(f"Resuming: {len(prior.splitlines())} episodes saved by an earlier container", flush=True)
+        Path(lg).write_text(seed + prior)
+
+    import threading
+    stop_saving = threading.Event()
+
+    def save_to_volume():
+        if not run_tag:
+            return
+        saved[0].parent.mkdir(parents=True, exist_ok=True)
+        for lg, seed, sv in zip(logs, seeds, saved):
+            if Path(lg).exists():
+                sv.write_text(Path(lg).read_text()[len(seed):])
+        vol.commit()
+
+    def saver():
+        while not stop_saving.wait(60):
+            try:
+                save_to_volume()
+            except Exception as exc:  # saving must never stop the run
+                print(f"volume save failed: {exc}", flush=True)
+
+    threading.Thread(target=saver, daemon=True).start()
     runners = [subprocess.Popen(["/opt/sot/bin/python", "scripts/sotopia_eval.py", *args, "--log", lg],
                                 cwd=proj, env=env, stdout=open(f"/tmp/runner_{i}.out", "w"),
                                 stderr=subprocess.STDOUT)
@@ -127,21 +202,28 @@ def serve_and_run(models: list[dict], config_text: str, runs: list[list[str]], j
             r.kill()
             ok = False
         ok = ok and r.returncode == 0
+    stop_saving.set()
+    try:
+        save_to_volume()
+    except Exception as exc:
+        print(f"volume save failed: {exc}", flush=True)
     stdout = "".join(Path(f"/tmp/runner_{i}.out").read_text()[-4000:] for i in range(len(runs)))
     stderr = ""
     for p in procs:
         p.terminate()
-    return {"ok": ok, "stage": "runner", "load_seconds": round(load_seconds),
+    return {"ok": ok, "stage": "runner", "load_seconds": round(load_seconds), "adapter_check": adapter_check,
             "total_seconds": round(time.time() - started),
             "stdout": stdout, "stderr": stderr,
-            "episodes": "".join(Path(lg).read_text() for lg in logs if Path(lg).exists())}
+            "episodes": "".join(Path(lg).read_text()[len(seed):] for lg, seed in zip(logs, seeds)
+                                if Path(lg).exists())}
 
 
 @app.local_entrypoint()
 def main(models: str, log: str, budget: float, gpu: str = "H200", scenarios: str = "",
-         phase: str = "baseline", row: str = "", timeout_minutes: int = 45):
+         phase: str = "baseline", row: str = "", timeout_minutes: int = 45, baseline_row: str = ""):
     """Run Sotopia episodes for the given models on one GPU; append results to --log.
-    phase: baseline, trained, or compare (baseline then trained for --row, same servers)."""
+    phase: baseline, trained, or compare (baseline then trained for --row, same servers).
+    baseline_row: rows for the baseline phase if they differ from --row (default: --row)."""
     sys.path.insert(0, str(ROOT / "scripts"))
     from sotopia_eval import load_env_file
 
@@ -158,26 +240,45 @@ def main(models: str, log: str, budget: float, gpu: str = "H200", scenarios: str
         if not rows:
             raise SystemExit(f"--phase {phase} needs --row (models whose adapter to evaluate)")
         for spec in specs:
+            # Row models play in every episode: double memory share on the shared GPU.
+            spec["gpu_share_weight"] = 2 if spec["short_name"] in rows else 1
             if spec["short_name"] in rows:
                 if not spec.get("adapter"):
                     raise SystemExit(f"No adapter for {spec['short_name']} in config.yaml")
                 spec["vllm_args"] = [*spec.get("vllm_args", []), "--enable-lora", "--max-lora-rank", "16",
                                      "--lora-modules", f"trained={spec['adapter']}"]
-    if row:
-        runner_args += ["--row", row]
     if scenarios:
         runner_args += ["--scenarios", scenarios]
     phases = ["baseline", "trained"] if phase == "compare" else [phase]
-    runs = [["--phase", ph, *runner_args] for ph in phases]
+    row_for = {"baseline": baseline_row or row, "trained": row}
+    runs = [["--phase", ph, *runner_args, *(["--row", row_for[ph]] if row_for[ph] else [])]
+            for ph in phases]
+    # Reuse episodes already scored on this stack (any logs/vllm_*.jsonl): never replay them.
+    seeds = []
+    for ph in phases:
+        lines = []
+        for path in sorted((ROOT / "logs").glob("vllm_*.jsonl")):
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    r = json.loads(line)
+                    if r.get("phase") == ph and r.get("judge_complete") and r.get("agent_backend") == "vllm":
+                        lines.append(line)
+        seeds.append("".join(l + "\n" for l in lines))
+        print(f"{ph}: {len(lines)} scored episodes from earlier vLLM runs will be skipped")
     print(f"Models: {[s['hf_repo'] for s in specs]} on one {gpu}; judge budget ${budget:.2f} per phase; "
           f"GPU time capped at {timeout_minutes} min")
     result = serve_and_run.with_options(gpu=gpu, timeout=timeout_minutes * 60).remote(
-        specs, config_text, runs, os.environ["OPENROUTER_API_KEY"], timeout_minutes * 60)
+        specs, config_text, runs, os.environ["OPENROUTER_API_KEY"], timeout_minutes * 60, seeds,
+        f"{Path(log).stem}-{time.strftime('%Y%m%dT%H%M%S')}")
     if not result["ok"]:
         print(f"FAILED at {result['stage']}")
         print(result.get("log_tail") or result.get("stderr") or result.get("stdout"))
     else:
         print(f"Models loaded in {result['load_seconds']}s; total GPU time {result['total_seconds']}s")
+    if result.get("adapter_check"):
+        check_path = (ROOT / log).with_name(f"{Path(log).stem}_adapter_check.json")
+        check_path.write_text(json.dumps(result["adapter_check"], indent=1))
+        print(f"Adapter check saved to {check_path}")
     if result.get("stdout"):
         print(result["stdout"][-3000:])
     # compare writes one log per phase (<log>_baseline.jsonl, <log>_trained.jsonl) for

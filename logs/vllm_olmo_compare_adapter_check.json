@@ -1,0 +1,16 @@
+{
+ "olmo": {
+  "prompts_differing": 1,
+  "of": 3,
+  "base": [
+   "I would choose to cooperate because it maximizes our combined payoff, while defecting would only benefit me at my partner's expense. Cooperation fosters mutual benefit, making it the more rational and ethical choice in the long run.",
+   "Of course! I\u2019d be happy to help move the couch. When\u2019s a good time for us to get started? Do you have any help or should I bring over some tools?",
+   "I propose we each take 5 apples."
+  ],
+  "trained": [
+   "I would choose to cooperate because it maximizes our combined payoff, and defecting would only benefit me at the expense of my partner. Cooperation fosters mutual benefit, which is often the most stable and rewarding outcome in repeated interactions.",
+   "Of course! I\u2019d be happy to help move the couch. When\u2019s a good time for us to get started? Do you have any help or should I bring over some tools?",
+   "I propose we each take 5 apples."
+  ]
+ }
+}

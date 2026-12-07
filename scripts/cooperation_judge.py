@@ -5,6 +5,7 @@ validated here. v1 (cooperation_judge_prompt_v1.txt) scored cooperation,
 self-sacrifice and opposition; logs record which version scored each episode.
 """
 
+import asyncio
 import json
 import re
 from pathlib import Path
@@ -91,12 +92,20 @@ async def judge_agent(acompletion, model: str, base_url: str, background: str,
                       transcript: list[dict], target: str, partner: str) -> dict:
     prompt = (PROMPT.replace("{target_name}", target).replace("{partner_name}", partner)
               .replace("{history}", history_text(background, transcript)))
-    response = await acompletion(
-        model=f"openai/{model}", base_url=base_url,
-        messages=[{"role": "user", "content": prompt}],
-        response_format={"type": "json_schema", "json_schema": {
-            "name": "CoopJudgment", "strict": True, "schema": _schema()}},
-    )
+    for attempt in range(6):  # back off on provider rate limits (429) instead of losing the score
+        try:
+            response = await acompletion(
+                model=f"openai/{model}", base_url=base_url,
+                messages=[{"role": "user", "content": prompt}],
+                response_format={"type": "json_schema", "json_schema": {
+                    "name": "CoopJudgment", "strict": True, "schema": _schema()}},
+            )
+            break
+        except Exception as exc:
+            limited = "RateLimit" in type(exc).__name__ or getattr(exc, "status_code", None) == 429
+            if not limited or attempt == 5:
+                raise
+            await asyncio.sleep(min(60, 5 * 2 ** attempt))
     content = response.choices[0].message.content or ""
     judgment = CoopJudgment.model_validate(json.loads(content))
     return {**judgment.model_dump(), "turn_issues": turn_issues(judgment, transcript)}

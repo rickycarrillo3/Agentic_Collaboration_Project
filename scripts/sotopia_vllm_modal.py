@@ -241,11 +241,13 @@ def serve_and_run(models: list[dict], config_text: str, runs: list[list[str]], j
 @app.local_entrypoint()
 def main(models: str, log: str, budget: float, gpu: str = "H200", scenarios: str = "",
          phase: str = "baseline", row: str = "", timeout_minutes: int = 45, baseline_row: str = "",
-         checkpoint: str = "trained", partners: str = ""):
+         checkpoint: str = "trained", partners: str = "", spawn: bool = False):
     """Run Sotopia episodes for the given models on one GPU; append results to --log.
     phase: baseline, trained, or compare (baseline then trained for --row, same servers).
     baseline_row: rows for the baseline phase if they differ from --row (default: --row).
-    checkpoint: which adapter of the row models (trained, or a name under adapters: in config)."""
+    checkpoint: which adapter of the row models (trained, or a name under adapters: in config).
+    spawn: start the DEPLOYED serve_and_run (`modal deploy` first) and return at once, so nothing on
+    this machine can cancel it; fetch episodes with ::collect --run-tag <tag> afterwards."""
     sys.path.insert(0, str(ROOT / "scripts"))
     from sotopia_eval import adapter_path, load_env_file
 
@@ -300,12 +302,18 @@ def main(models: str, log: str, budget: float, gpu: str = "H200", scenarios: str
     #   modal run scripts/sotopia_vllm_modal.py::collect --run-tag <tag> --log <log> --phases <phases>
     print(f"Run tag: {run_tag} (phases {','.join(phases)}); episodes are backed up to "
           f"/vol/sotopia_runs/{run_tag}/", flush=True)
-    result = serve_and_run.with_options(gpu=gpu, timeout=timeout_minutes * 60).remote(
-        specs, config_text, runs, os.environ["OPENROUTER_API_KEY"], timeout_minutes * 60, seeds, run_tag,
-        subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True,
-                       text=True).stdout.strip() + ("+dirty" if subprocess.run(
-                           ["git", "status", "--porcelain"], cwd=ROOT, capture_output=True,
-                           text=True).stdout.strip() else ""))
+    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True,
+                            text=True).stdout.strip() + ("+dirty" if subprocess.run(
+                                ["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT,
+                                capture_output=True, text=True).stdout.strip() else "")
+    call_args = (specs, config_text, runs, os.environ["OPENROUTER_API_KEY"], timeout_minutes * 60, seeds,
+                 run_tag, commit)
+    if spawn:
+        fn = modal.Function.from_name("sotopia-vllm-eval", "serve_and_run")
+        call = fn.with_options(gpu=gpu, timeout=timeout_minutes * 60).spawn(*call_args)
+        print(f"Spawned deployed serve_and_run: call {call.object_id}; collect with --run-tag {run_tag}")
+        return
+    result = serve_and_run.with_options(gpu=gpu, timeout=timeout_minutes * 60).remote(*call_args)
     if not result["ok"]:
         print(f"FAILED at {result['stage']}")
         print(result.get("log_tail") or result.get("stderr") or result.get("stdout"))
